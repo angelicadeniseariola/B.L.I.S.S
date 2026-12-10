@@ -1,0 +1,161 @@
+<?php
+require 'config/db.php';
+need();
+$isAdmin = ($_SESSION['u']['role'] ?? '') === 'admin';
+
+$count    = q('SELECT status, COUNT(*) FROM orders GROUP BY status')->fetchAll(PDO::FETCH_KEY_PAIR);
+$due      = (float)q('SELECT COALESCE(SUM(total-paid),0) FROM orders')->fetchColumn();
+$recent   = q('SELECT o.id, o.ref, o.status, o.total, o.paid, c.name customer FROM orders o JOIN customers c ON c.id=o.customer_id ORDER BY o.id DESC LIMIT 5')->fetchAll();
+$lowStock = q('SELECT * FROM v_low_stock ORDER BY name LIMIT 5')->fetchAll();
+$flagged  = q('SELECT * FROM v_unclaimed_orders WHERE flagged ORDER BY days_waiting DESC LIMIT 5')->fetchAll();
+
+$open  = array_sum($count) - (int)($count['Claimed'] ?? 0);
+$ready = (int)($count['Ready for Pickup'] ?? 0);
+
+$sales = $methods = null;
+if ($isAdmin) {
+  $sales = q("SELECT COALESCE(SUM(amount) FILTER (WHERE paid_at::date = CURRENT_DATE),0) AS today,
+                     COALESCE(SUM(amount) FILTER (WHERE paid_at >= date_trunc('week', CURRENT_DATE)),0) AS week,
+                     COALESCE(SUM(amount) FILTER (WHERE paid_at >= date_trunc('month', CURRENT_DATE)),0) AS month
+                FROM payments")->fetch();
+  $methods = q("SELECT method, SUM(amount) AS total FROM payments WHERE paid_at >= date_trunc('month', CURRENT_DATE) GROUP BY method ORDER BY total DESC")->fetchAll();
+}
+
+$stats = [
+  ['bi-basket',   '#e3f1fb', '#1b6ca8', 'Open orders',      $open,         'orders.php'],
+  ['bi-box-seam', '#dcf7f3', '#0b8a7d', 'Ready / out for delivery', $ready, 'orders.php?status=' . urlencode('Ready for Pickup')],
+  ['bi-receipt',  '#ffeadb', '#c2570c', 'Unpaid balance',   money($due),   'orders.php?unpaid=1'],
+];
+$title = 'Dashboard';
+include 'includes/header.php';
+?>
+<div class="hero row align-items-center g-3 mb-4 mx-0 p-4">
+  <div class="col-md-6">
+    <div class="small opacity-75"><?= date('l, F j, Y') ?></div>
+    <h1 class="h3 fw-bold mt-1">Hello, <?= e(explode(' ', $_SESSION['u']['name'])[0]) ?></h1>
+    <p class="mb-3 small">You currently have <strong><?= $open ?></strong> active order<?= $open === 1 ? '' : 's' ?> and <strong><?= $ready ?></strong> ready for pickup or delivery.</p>
+    <div class="d-flex flex-wrap gap-2">
+      <a class="btn btn-accent" href="orders.php?add=1"><i class="bi bi-plus-lg"></i> New order</a>
+      <a class="btn btn-glass" href="orders.php">All orders</a>
+      <a class="btn btn-glass" href="track.php">Track order</a>
+    </div>
+  </div>
+  <div class="col-md-6"><img class="hero-img img-fluid" alt="Washing machine with laundry and soap bubbles" src="assets/image/hero.png"></div>
+</div>
+
+<div class="row g-3 mb-4">
+  <?php foreach ($stats as [$ic, $bg, $fg, $label, $val, $href]): ?>
+    <div class="col-12 col-sm-4">
+      <a href="<?= e($href) ?>" class="text-decoration-none text-reset">
+        <div class="card h-100">
+          <div class="card-body d-flex align-items-center gap-3">
+            <div class="sico" style="background:<?= $bg ?>;color:<?= $fg ?>"><i class="bi <?= $ic ?>"></i></div>
+            <div>
+              <div class="page-sub"><?= e($label) ?></div>
+              <div class="fs-4 fw-bold"><?= e($val) ?></div>
+            </div>
+          </div>
+        </div>
+      </a>
+    </div>
+  <?php endforeach ?>
+</div>
+
+<?php if ($isAdmin): ?>
+  <div class="card mb-4">
+    <div class="card-header d-flex justify-content-between align-items-center">
+      <span>Sales summary</span>
+      <a class="small fw-normal" href="reports.php">Full reports, print &amp; CSV <i class="bi bi-arrow-right"></i></a>
+    </div>
+    <div class="card-body">
+      <div class="row g-3">
+        <?php foreach ([['Today', $sales['today']], ['This week', $sales['week']], ['This month', $sales['month']]] as [$k, $v]): ?>
+          <div class="col-4">
+            <div class="detail">
+              <div class="k"><?= e($k) ?></div>
+              <div class="v fs-5"><?= money($v) ?></div>
+            </div>
+          </div>
+        <?php endforeach ?>
+      </div>
+      <?php if ($methods): ?>
+        <div class="page-sub mt-3 mb-1">This month by payment method</div>
+        <div class="d-flex flex-wrap gap-2">
+          <?php foreach ($methods as $m): ?>
+            <span class="badge text-bg-light border fw-semibold"><?= e($m['method']) ?> &middot; <?= money($m['total']) ?></span>
+          <?php endforeach ?>
+        </div>
+      <?php endif ?>
+    </div>
+  </div>
+<?php endif ?>
+
+<div class="row g-4">
+  <div class="col-lg-8">
+    <div class="card mb-4">
+      <div class="card-header d-flex justify-content-between"><span>Order pipeline</span><span class="page-sub fw-normal">Click a stage to see its orders</span></div>
+      <div class="card-body">
+        <div class="row g-2">
+          <?php foreach (STATUS as $i => $s): ?>
+            <div class="col-6 col-sm-4 col-md-2">
+              <a class="tile" href="orders.php?status=<?= urlencode($s) ?>">
+                <div class="n"><?= (int)($count[$s] ?? 0) ?></div>
+                <div class="l text-truncate"><?= e($s) ?></div>
+                <span class="sdot" style="background:<?= SCOLOR[$i] ?>"></span>
+              </a>
+            </div>
+          <?php endforeach ?>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header d-flex justify-content-between"><span>Recent orders</span><a class="small" href="orders.php">View all</a></div>
+      <div class="table-responsive">
+        <table class="table mb-0">
+          <thead>
+            <tr>
+              <th>Reference</th>
+              <th>Customer</th>
+              <th>Status</th>
+              <th class="text-end">Balance</th>
+            </tr>
+          </thead>
+          <tbody>
+            <?php foreach ($recent as $r): ?>
+              <tr>
+                <td><a href="order.php?id=<?= (int)$r['id'] ?>" class="text-decoration-none"><span class="mono"><?= e($r['ref']) ?></span></a></td>
+                <td><?= e($r['customer']) ?></td>
+                <td><?= badge($r['status']) ?></td>
+                <td class="text-end fw-semibold"><?= money($r['total'] - $r['paid']) ?></td>
+              </tr>
+            <?php endforeach;
+            if (!$recent) echo '<tr><td colspan="4" class="text-center text-muted py-4">No orders yet.</td></tr>'; ?>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-4">
+    <div class="card">
+      <div class="card-body">
+        <div class="fw-semibold mb-3">Needs attention</div>
+        <?php foreach ($flagged as $r): ?>
+          <div class="info-row"><i class="bi bi-hourglass-split text-warning"></i>
+            <span><a href="order.php?id=<?= (int)$r['id'] ?>"><?= e($r['ref']) ?></a> (<?= e($r['customer']) ?>) unclaimed for <?= (int)$r['days_waiting'] ?> days</span>
+          </div>
+        <?php endforeach ?>
+        <?php foreach ($lowStock as $r): ?>
+          <div class="info-row"><i class="bi bi-exclamation-triangle text-danger"></i>
+            <span><a href="inventory.php"><?= e($r['name']) ?></a>: only <?= (float)$r['stock'] ?> <?= e($r['unit']) ?> left</span>
+          </div>
+        <?php endforeach ?>
+        <?php if (!$flagged && !$lowStock): ?>
+          <div class="info-row mb-0"><i class="bi bi-check-circle text-success"></i><span>All clear: no unclaimed laundry or low stock.</span></div>
+        <?php endif ?>
+      </div>
+    </div>
+  </div>
+</div>
+<?php include 'includes/footer.php'; ?>

@@ -1,0 +1,10 @@
+# real database credentials
+config/db.local.php
+
+# misc
+.env
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
