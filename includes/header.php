@@ -2,6 +2,8 @@
 $current = basename($_SERVER['SCRIPT_NAME']);
 $user    = $_SESSION['u'] ?? null;
 $isAdmin = ($user['role'] ?? '') === 'admin';
+$cust    = $_SESSION['c'] ?? null;   // logged-in customer
+$guest   = !$user && !$cust;         // not logged in: show the public navbar
 
 $links = [];
 if ($user) {
@@ -48,9 +50,13 @@ $adminActive = isset($adminLinks[$current]);
 
 <body>
 
+  <?php if ($guest) {
+    $navBase = 'index.php';
+    include __DIR__ . '/public_nav.php';
+  } else { ?>
   <nav class="navbar navbar-expand-md navbar-dark bliss-nav sticky-top py-0">
     <div class="container">
-      <a class="navbar-brand brand" href="<?= $user ? 'dashboard.php' : 'track.php' ?>">
+      <a class="navbar-brand brand" href="<?= $user ? 'dashboard.php' : 'account.php' ?>">
         <span class="brand-mark"><i class="bi bi-droplet-half"></i></span>
         <span class="brand-text">B.L.I.S.S.<small>Bubbles Laundry</small></span>
       </a>
@@ -82,12 +88,15 @@ $adminActive = isset($adminLinks[$current]);
             <span class="small text-white-50 d-none d-lg-inline"><i class="bi bi-person-circle"></i> <?= e($user['name']) ?></span>
             <a class="btn btn-accent btn-sm" href="logout.php"><i class="bi bi-box-arrow-right"></i> Log out</a>
           <?php else: ?>
-            <a class="btn btn-glass btn-sm" href="login.php">Staff log in</a>
+            <span class="small text-white-50 d-none d-lg-inline"><i class="bi bi-person-circle"></i> <?= e($cust['name']) ?></span>
+            <a class="btn btn-glass btn-sm" href="account.php">My account</a>
+            <a class="btn btn-accent btn-sm" href="logout.php"><i class="bi bi-box-arrow-right"></i> Log out</a>
           <?php endif ?>
         </div>
       </div>
     </div>
   </nav>
+  <?php } ?>
 
   <main class="container py-4">
     <?php if (!empty($_SESSION['err'])): ?>

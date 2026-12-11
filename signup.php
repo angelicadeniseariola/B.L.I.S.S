@@ -96,5 +96,5 @@ include 'includes/auth_open.php';
   <button class="btn btn-auth w-100 fw-bold">Create account</button>
 </form>
 
-<div class="auth-alt">Already have an account? <a href="login.php">Log in</a></div>
+<div class="auth-alt">Already have an account? <a href="login.php">Log in</a> <span class="sep">|</span> <a href="index.php">Home</a></div>
 <?php include 'includes/auth_close.php'; ?>

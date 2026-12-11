@@ -5,7 +5,7 @@ if (!$first) need('admin');
 $err = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   $name  = trim($_POST['name'] ?? '');
-  $email = trim($_POST['email'] ?? '');
+  $email = strtolower(trim($_POST['email'] ?? ''));
   $pw    = $_POST['password'] ?? '';
   $role  = $first ? 'admin' : (($_POST['role'] ?? '') === 'admin' ? 'admin' : 'staff');
   if ($name === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
@@ -24,7 +24,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       }
       exit;
     } catch (PDOException $x) {
-      $err = $x->getCode() === '23505' ? 'That email is already registered.' : 'Could not create the account.';
+      error_log('register.php: ' . $x->getMessage());
+      $err = $x->getCode() === '23505' ? 'That email is already registered.' : 'Could not create the account. ' . pg_msg($x, '');
     }
   }
 }

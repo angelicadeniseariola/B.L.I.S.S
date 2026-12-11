@@ -65,21 +65,21 @@ EXCEPTION
 END $$;
 
 CREATE OR REPLACE PROCEDURE sp_register_user(
-  p_username VARCHAR, p_full_name VARCHAR, p_password VARCHAR,
+  p_email VARCHAR, p_name VARCHAR, p_password VARCHAR,
   p_role VARCHAR DEFAULT 'staff')
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
-  IF p_username IS NULL OR TRIM(p_username) = '' THEN
-    RAISE EXCEPTION 'Username is required';
+  IF p_email IS NULL OR TRIM(p_email) = '' THEN
+    RAISE EXCEPTION 'Email is required';
   END IF;
   IF p_password IS NULL OR LENGTH(p_password) < 20 THEN
     RAISE EXCEPTION 'Password must be hashed before saving';
   END IF;
-  INSERT INTO users (username, full_name, password, role)
-  VALUES (TRIM(p_username), TRIM(p_full_name), p_password, p_role);
+  INSERT INTO users (email, name, password, role)
+  VALUES (LOWER(TRIM(p_email)), TRIM(p_name), p_password, p_role);
 EXCEPTION
   WHEN unique_violation THEN
-    RAISE EXCEPTION 'Username % is already taken', p_username;
+    RAISE EXCEPTION 'Email % is already registered', p_email;
   WHEN check_violation THEN
     RAISE EXCEPTION 'Role must be admin or staff';
 END $$;

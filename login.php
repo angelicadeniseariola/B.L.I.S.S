@@ -67,5 +67,7 @@ unset($_SESSION['flash']); ?>
   No account yet? <a href="signup.php">Create one</a>
   <span class="sep">|</span>
   <a href="track.php">Track an order</a>
+  <span class="sep">|</span>
+  <a href="index.php">Home</a>
 </div>
 <?php include 'includes/auth_close.php'; ?>
