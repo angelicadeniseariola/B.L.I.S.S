@@ -14,17 +14,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $err = 'Password must be at least 8 characters.';
   } else {
     try {
-      q('INSERT INTO users(name,email,password,role) VALUES(?,?,?,?)', [$name, $email, password_hash($pw, PASSWORD_DEFAULT), $role]);
+      q('CALL sp_register_user(?::varchar, ?::varchar, ?::varchar, ?::varchar)', [$name, $email, password_hash($pw, PASSWORD_DEFAULT), $role]);
       if ($first) {
         flash('ok', 'Owner account created. You can log in now.');
-        header('Location: login.php');
+        header('Location: auth.php');
       } else {
         flash('ok', 'Account created for ' . $name . '.');
         header('Location: register.php');
       }
       exit;
     } catch (PDOException $x) {
-      $err = $x->getCode() === '23505' ? 'That email is already registered.' : 'Could not create the account.';
+      $err = pg_msg($x, 'Could not create the account.');
     }
   }
 }

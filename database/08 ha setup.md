@@ -73,7 +73,7 @@ On the standby (`psql -p 5433 -U postgres -d <dbname>`):
 
 ```sql
 SELECT pg_is_in_recovery();        -- true = standby
-SELECT COUNT(*) FROM orders;       -- 1,000,000 rows, same as primary
+SELECT COUNT(*) FROM bulk.orders;  -- 1,000,000 rows, same as primary
 ```
 
 Test the sync: add a row on the primary, then read it on the standby.
@@ -114,7 +114,7 @@ CALL sp_create_customer('After Failover', '0901', 'test', NULL);   -- writing wo
 
 ## 6. Restore the app connection
 
-Change the port in `config/db.php` from `5432` to `5433`, then refresh the website. The pages work again with all the data.
+Change the port in `config/db.local.php` from `5432` to `5433`, then refresh the website. The pages work again with all the data.
 
 Optional (the app tries both servers by itself): put both ports in the connection string.
 

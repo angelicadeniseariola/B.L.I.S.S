@@ -4,6 +4,7 @@
     <div class="d-flex flex-wrap justify-content-between gap-2">
       <span class="fw-semibold text-body">Bubbles Laundry Services</span>
       <span>A. Bonifacio cor. JP Laurel St., Poblacion II, Sto. Tomas City, Batangas</span>
+      <span>(043) 726 4678 / 0960 3223 325</span>
       <span>Open daily, 7:00 AM to 7:00 PM</span>
     </div>
   </footer>

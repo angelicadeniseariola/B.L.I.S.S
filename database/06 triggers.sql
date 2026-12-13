@@ -1,5 +1,6 @@
--- 06_triggers.sql
--- run after the data is loaded
+-- =====================================================================
+-- 06_triggers.sql   TRIGGERS (website tables only; the bulk schema has none)
+-- =====================================================================
 
 -- orders: compute price, total, ref number and ready/claimed time automatically
 CREATE OR REPLACE FUNCTION fn_orders_before() RETURNS trigger LANGUAGE plpgsql AS $$

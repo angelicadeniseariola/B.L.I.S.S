@@ -9,7 +9,8 @@ defined('DB_HOST') || define('DB_HOST', 'localhost');
 defined('DB_PORT') || define('DB_PORT', '5432');
 defined('DB_NAME') || define('DB_NAME', 'bliss');
 defined('DB_USER') || define('DB_USER', 'postgres');
-defined('DB_PASS') || define('DB_PASS', '');
+defined('STAFF_CODE') || define('STAFF_CODE', '');   // code needed to sign up as staff/admin; change it in db.local.php
+defined('DB_PASS') || define('DB_PASS', '');   // no real password in the committed file
 
 try {
     $pdo = new PDO('pgsql:host=' . DB_HOST . ';port=' . DB_PORT . ';dbname=' . DB_NAME, DB_USER, DB_PASS, [
@@ -21,6 +22,14 @@ try {
     error_log('BLISS DB connect failed: ' . $x->getMessage());
     $local = in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true);
     exit('Cannot connect to the database. Check config/db.local.php.' . ($local ? '<br><small>' . htmlspecialchars($x->getMessage()) . '</small>' : ''));
+}
+
+// Do the 1M generate_series rows exist (is_bulk)? If so, the website must hide them.
+$HAS_BULK = (bool)$pdo->query("SELECT 1 FROM information_schema.columns WHERE table_name='orders' AND column_name='is_bulk'")->fetchColumn();
+function nb($alias)   // SQL condition: only real (website) rows
+{
+    global $HAS_BULK;
+    return $HAS_BULK ? "NOT $alias.is_bulk" : 'TRUE';
 }
 
 const STATUS = ['Received', 'Washing', 'Drying', 'Folding/Pressing', 'Ready for Pickup', 'Claimed'];
@@ -57,7 +66,7 @@ function badge($s, $ful = 'pickup')
 function need($role = null)
 {
     if (empty($_SESSION['u'])) {
-        header('Location: login.php');
+        header('Location: ' . (!empty($_SESSION['c']) ? 'account.php' : 'auth.php'));
         exit;
     }
     if ($role && $_SESSION['u']['role'] !== $role) {

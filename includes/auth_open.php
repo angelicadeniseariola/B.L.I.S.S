@@ -8,7 +8,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b2e49">
   <title><?= e($title . ' - B.L.I.S.S.') ?></title>
-  <link rel="icon" type="image/svg+xml" href="assets/image/logo.svg">
+  <link rel="icon" type="image/png" href="assets/image/logo.png">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
   <link href="assets/css/style.css" rel="stylesheet">
@@ -18,7 +18,7 @@
 <body class="auth-body">
   <div class="auth-card">
     <aside class="auth-left">
-      <img class="auth-logo" src="assets/image/logo.svg" alt="B.L.I.S.S. logo">
+      <img class="auth-logo" src="assets/image/logo.png" alt="Bubbles Laundry Services logo">
       <h2>B.L.I.S.S.</h2>
       <div class="tag">Bubbles Laundry Information and Service System</div>
       <ul class="auth-feats">

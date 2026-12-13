@@ -2,7 +2,7 @@
 require 'config/db.php';
 
 if (empty($_SESSION['c'])) {
-  header('Location: ' . (!empty($_SESSION['u']) ? 'dashboard.php' : 'login.php'));
+  header('Location: ' . (!empty($_SESSION['u']) ? 'dashboard.php' : 'auth.php'));
   exit;
 }
 $cid   = (int)$_SESSION['c']['customer_id'];
@@ -17,7 +17,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['a'] ?? '') === 'order') {
     $_SESSION['err'] = 'Choose a service and enter a valid quantity.';
   } else {
     try {
-      $oid = q("INSERT INTO orders(ref,customer_id,service_id,qty,status,fulfillment) VALUES('TMP',?,?,?,'Received',?) RETURNING id", [$cid, $sid, $qty, $ful])->fetchColumn();
+      $oid = q('CALL sp_create_order(?::int, ?::int, ?::numeric, NULL::int, ?::varchar)', [$cid, $sid, $qty, $ful])->fetchColumn();
       $ref = q('SELECT ref FROM orders WHERE id=?', [$oid])->fetchColumn();
       flash('ok', 'Order placed! Your reference number is ' . $ref . '. Please bring your laundry to the shop' . ($ful === 'delivery' ? ' or wait for our rider.' : '.'));
     } catch (PDOException $x) {
@@ -31,7 +31,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['a'] ?? '') === 'order') {
 $orders = q('SELECT o.id, o.ref, o.status, o.total, o.paid, o.qty, o.fulfillment, o.created_at, s.name service, s.unit
                FROM orders o JOIN services s ON s.id=o.service_id
               WHERE o.customer_id=? ORDER BY o.id DESC', [$cid])->fetchAll();
-$services = q('SELECT id, name, unit, price FROM services ORDER BY category, name')->fetchAll();
+$services = q('SELECT * FROM fn_list_services()')->fetchAll();
 
 $active = $ready = 0; $due = $spent = 0.0; $byStatus = array_fill_keys(STATUS, 0);
 foreach ($orders as $o) {
@@ -66,7 +66,7 @@ $err = $_SESSION['err'] ?? ''; unset($_SESSION['err']);
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b2e49">
   <title>My Account - B.L.I.S.S.</title>
-  <link rel="icon" type="image/svg+xml" href="assets/image/logo.svg">
+  <link rel="icon" type="image/png" href="assets/image/logo.png">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
   <link href="assets/css/style.css" rel="stylesheet">
@@ -77,13 +77,13 @@ $err = $_SESSION['err'] ?? ''; unset($_SESSION['err']);
   <nav class="navbar navbar-dark bliss-nav sticky-top py-0">
     <div class="container">
       <a class="navbar-brand brand" href="account.php">
-        <img src="assets/image/logo.svg" width="36" height="36" alt="B.L.I.S.S. logo" style="border-radius:11px">
+        <img src="assets/image/logo.png" height="40" alt="Bubbles Laundry Services logo" style="border-radius:8px">
         <span class="brand-text">B.L.I.S.S.<small>Bubbles Laundry</small></span>
       </a>
       <div class="d-flex align-items-center gap-2">
         <a class="btn btn-glass btn-sm" href="track.php"><i class="bi bi-search"></i> Track order</a>
         <span class="small text-white-50 d-none d-md-inline"><i class="bi bi-person-circle"></i> <?= e($_SESSION['c']['name']) ?></span>
-        <a class="btn btn-accent btn-sm" href="logout.php"><i class="bi bi-box-arrow-right"></i> Log out</a>
+        <a class="btn btn-accent btn-sm" href="auth.php?a=logout"><i class="bi bi-box-arrow-right"></i> Log out</a>
       </div>
     </div>
   </nav>
@@ -104,7 +104,7 @@ $err = $_SESSION['err'] ?? ''; unset($_SESSION['err']);
         <?php endif ?>
         <a class="btn btn-accent" href="#new"><i class="bi bi-plus-lg"></i> New order</a>
       </div>
-      <div class="col-md-5"><img class="hero-img img-fluid" alt="Washing machine with laundry and soap bubbles" src="assets/image/hero.png"></div>
+      <div class="col-md-5"><img class="hero-img img-fluid" alt="Washing machine with laundry and soap bubbles" src="assets/image/hero.png?v=2"></div>
     </div>
 
     <!-- stats -->

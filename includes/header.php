@@ -2,18 +2,22 @@
 $current = basename($_SERVER['SCRIPT_NAME']);
 $user    = $_SESSION['u'] ?? null;
 $isAdmin = ($user['role'] ?? '') === 'admin';
+$guest   = !$user && empty($_SESSION['c']);   // not logged in: show the public navbar
 
 $links = [];
 if ($user) {
   $links = [
     'dashboard.php' => 'Dashboard',
     'orders.php'    => 'Orders',
-    'customers.php' => 'Customers',
-    'inventory.php' => 'Inventory',
+    'manage.php'    => 'Manage',
   ];
 }
+if ($isAdmin) {
+  $links['reports.php']  = 'Reports';
+  $links['register.php'] = 'Accounts';
+}
 $links['track.php'] = 'Track Order';
-$adminLinks = $isAdmin ? ['reports.php' => 'Reports', 'services.php' => 'Services &amp; prices', 'register.php' => 'Accounts'] : [];
+$adminLinks = [];
 $adminActive = isset($adminLinks[$current]);
 ?>
 <!DOCTYPE html>
@@ -24,6 +28,7 @@ $adminActive = isset($adminLinks[$current]);
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b2e49">
   <title><?= e(($title ?? 'Home') . ' - B.L.I.S.S.') ?></title>
+  <link rel="icon" type="image/png" href="assets/image/logo.png">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
   <link href="assets/css/style.css" rel="stylesheet">
@@ -48,10 +53,14 @@ $adminActive = isset($adminLinks[$current]);
 
 <body>
 
+  <?php if ($guest) {
+    $navBase = 'index.php';   // anchors go back to the landing page
+    include __DIR__ . '/public_nav.php';
+  } else { ?>
   <nav class="navbar navbar-expand-md navbar-dark bliss-nav sticky-top py-0">
     <div class="container">
-      <a class="navbar-brand brand" href="<?= $user ? 'dashboard.php' : 'track.php' ?>">
-        <span class="brand-mark"><i class="bi bi-droplet-half"></i></span>
+      <a class="navbar-brand brand" href="<?= $user ? 'dashboard.php' : 'account.php' ?>">
+        <img src="assets/image/logo.png" height="40" alt="Bubbles Laundry Services logo" style="border-radius:8px">
         <span class="brand-text">B.L.I.S.S.<small>Bubbles Laundry</small></span>
       </a>
 
@@ -80,14 +89,16 @@ $adminActive = isset($adminLinks[$current]);
         <div class="d-flex align-items-center gap-2 pb-2 pb-md-0">
           <?php if ($user): ?>
             <span class="small text-white-50 d-none d-lg-inline"><i class="bi bi-person-circle"></i> <?= e($user['name']) ?></span>
-            <a class="btn btn-accent btn-sm" href="logout.php"><i class="bi bi-box-arrow-right"></i> Log out</a>
+            <a class="btn btn-accent btn-sm" href="auth.php?a=logout"><i class="bi bi-box-arrow-right"></i> Log out</a>
           <?php else: ?>
-            <a class="btn btn-glass btn-sm" href="login.php">Staff log in</a>
+            <a class="btn btn-glass btn-sm" href="account.php"><i class="bi bi-person-circle"></i> My account</a>
+            <a class="btn btn-accent btn-sm" href="auth.php?a=logout"><i class="bi bi-box-arrow-right"></i> Log out</a>
           <?php endif ?>
         </div>
       </div>
     </div>
   </nav>
+  <?php } ?>
 
   <main class="container py-4">
     <?php if (!empty($_SESSION['err'])): ?>

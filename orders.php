@@ -2,7 +2,7 @@
 require 'config/db.php';
 need();
 $isAdmin = ($_SESSION['u']['role'] ?? '') === 'admin';
-$METHODS = ['Cash', 'GCash', 'Maya', 'Bank Transfer', 'Other'];
+$METHODS = ['Cash', 'GCash', 'QRPh', 'Credit Card', 'Debit Card', 'Maya', 'Bank Transfer', 'Other'];
 
 $hasFul = (bool)q("SELECT 1 FROM information_schema.columns WHERE table_name='orders' AND column_name='fulfillment'")->fetchColumn();
 
@@ -32,22 +32,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
       try {
         $pdo->beginTransaction();
-        $cid = q('SELECT id FROM customers WHERE lower(name)=lower(?) ORDER BY id LIMIT 1', [$name])->fetchColumn();
+        $cid = q('SELECT id FROM customers WHERE lower(name)=lower(?) AND ' . nb('customers') . ' ORDER BY id LIMIT 1', [$name])->fetchColumn();
         if (!$cid) {
-          $cid = q('INSERT INTO customers(name,phone) VALUES(?,?) RETURNING id', [$name, $phone])->fetchColumn();
+          $cid = q('CALL sp_create_customer(?::varchar, ?::varchar, NULL::varchar, NULL::int)', [$name, $phone])->fetchColumn();
         } elseif ($phone !== '') {
-          q("UPDATE customers SET phone=? WHERE id=? AND COALESCE(phone,'')=''", [$phone, $cid]);
+          $c = q('SELECT * FROM fn_get_customer(?::int)', [$cid])->fetch();
+          if ((string)$c['phone'] === '') q('CALL sp_update_customer(?::int, ?::varchar, ?::varchar, ?::varchar)', [$cid, $c['name'], $phone, $c['address']]);
         }
         if ($id) {
-          $p = [$cid, $svc, $qty, $extra, $status];
-          if ($hasFul) $p[] = $ful;
-          $p[] = $id;
-          q('UPDATE orders SET customer_id=?, service_id=?, qty=?, extra_charge=?, status=?' . ($hasFul ? ', fulfillment=?' : '') . ' WHERE id=?', $p);
+          $old = q('SELECT status, extra_note FROM fn_get_order(?::int)', [$id])->fetch();
+          q('CALL sp_update_order(?::int, ?::int, ?::numeric, ?::numeric, ?::varchar, ?::varchar, ?::int)', [$id, $svc, $qty, $extra, $old['extra_note'] ?? null, $ful, $cid]);
           $oid = $id;
+          if ($old && $old['status'] !== $status) q('CALL sp_update_order_status(?::int, ?::varchar)', [$oid, $status]);
         } else {
-          $p = [$cid, $svc, $qty, $extra, $status];
-          if ($hasFul) $p[] = $ful;
-          $oid = q('INSERT INTO orders(customer_id,service_id,qty,extra_charge,status' . ($hasFul ? ',fulfillment' : '') . ') VALUES(?,?,?,?,?' . ($hasFul ? ',?' : '') . ') RETURNING id', $p)->fetchColumn();
+          $oid = q('CALL sp_create_order(?::int, ?::int, ?::numeric, NULL::int, ?::varchar, ?::numeric)', [$cid, $svc, $qty, $ful, $extra])->fetchColumn();
+          if ($status !== STATUS[0]) q('CALL sp_update_order_status(?::int, ?::varchar)', [$oid, $status]);
           $go = 'orders.php?new=' . $oid;
         }
         if ($payNow > 0) {
@@ -68,7 +67,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
   } elseif ($a === 'status') {
     if (in_array($_POST['status'] ?? '', STATUS, true)) {
-      q('UPDATE orders SET status=? WHERE id=?', [$_POST['status'], $id]);
+      try {
+        q('CALL sp_update_order_status(?::int, ?::varchar)', [$id, $_POST['status']]);
+      } catch (PDOException $x) {
+        $_SESSION['err'] = pg_msg($x, 'Could not update the status.');
+      }
     }
   } elseif ($a === 'pay') {
     $amt    = round((float)($_POST['amount'] ?? 0), 2);
@@ -90,16 +93,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   } elseif ($a === 'del') {
     need('admin');
     try {
-      q('DELETE FROM orders WHERE id=?', [$id]);
+      q('CALL sp_delete_order(?::int)', [$id]);
     } catch (PDOException $x) {
-      $_SESSION['err'] = 'Could not delete this order.';
+      $_SESSION['err'] = pg_msg($x, 'Could not delete this order.');
     }
   }
   header('Location: ' . $go);
   exit;
 }
 
-$where = [];
+$where = [nb('o')];
 $par   = [];
 if ($f !== '') {
   $where[] = 'o.status=?';
@@ -107,8 +110,8 @@ if ($f !== '') {
 }
 if ($unpaid) $where[] = 'o.total - o.paid > 0';
 $rows = q('SELECT o.*, c.name customer, c.phone, s.name service, s.unit FROM orders o JOIN customers c ON c.id=o.customer_id JOIN services s ON s.id=o.service_id '
-  . ($where ? 'WHERE ' . implode(' AND ', $where) . ' ' : '') . 'ORDER BY o.id DESC', $par)->fetchAll();
-$customers = q('SELECT name FROM customers ORDER BY name')->fetchAll(PDO::FETCH_COLUMN);
+  . ($where ? 'WHERE ' . implode(' AND ', $where) . ' ' : '') . 'ORDER BY o.id DESC LIMIT 300', $par)->fetchAll();
+$customers = q('SELECT name FROM customers WHERE ' . nb('customers') . ' ORDER BY name')->fetchAll(PDO::FETCH_COLUMN);
 $services  = q('SELECT id, name FROM services ORDER BY name')->fetchAll();
 $newOrder  = !empty($_GET['new']) ? q('SELECT id, ref FROM orders WHERE id=?', [(int)$_GET['new']])->fetch() : null;
 $title = 'Orders';
@@ -174,7 +177,7 @@ include 'includes/header.php';
           $next = ($idx !== false && isset(STATUS[$idx + 1])) ? STATUS[$idx + 1] : null;
         ?>
           <tr>
-            <td><a class="text-decoration-none" href="order.php?id=<?= (int)$r['id'] ?>"><span class="mono"><?= e($r['ref']) ?></span></a>
+            <td><a class="text-decoration-none" href="track.php?ref=<?= urlencode($r['ref']) ?>" target="_blank"><span class="mono"><?= e($r['ref']) ?></span></a>
               <?php if ($ful === 'delivery'): ?><i class="bi bi-truck text-muted ms-1" title="Delivery"></i><?php endif ?></td>
             <td class="fw-semibold"><?= e($r['customer']) ?></td>
             <td><?= e($r['service']) ?> <span class="text-muted">&times; <?= (float)$r['qty'] ?> <?= e($r['unit']) ?></span></td>
@@ -199,7 +202,7 @@ include 'includes/header.php';
                 <ul class="dropdown-menu dropdown-menu-end">
                   <li><button class="dropdown-item" data-bs-toggle="modal" data-bs-target="#m" data-row="<?= e(json_encode($r)) ?>"><i class="bi bi-pencil me-2"></i>Edit order</button></li>
                   <li><a class="dropdown-item" href="stub.php?id=<?= (int)$r['id'] ?>" target="_blank"><i class="bi bi-qr-code me-2"></i>Claim stub</a></li>
-                  <li><a class="dropdown-item" href="order.php?id=<?= (int)$r['id'] ?>"><i class="bi bi-clock-history me-2"></i>Details &amp; history</a></li>
+                  <li><a class="dropdown-item" href="track.php?ref=<?= urlencode($r['ref']) ?>" target="_blank"><i class="bi bi-clock-history me-2"></i>Track page</a></li>
                   <?php if ($isAdmin): ?>
                     <li><hr class="dropdown-divider"></li>
                     <li>

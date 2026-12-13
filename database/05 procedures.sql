@@ -1,7 +1,10 @@
--- 05_procedures.sql
+-- =====================================================================
+-- 05_procedures.sql   STORED PROCEDURES (insert / update / delete)
 -- all insert / update / delete go through these (CALL sp_...)
 -- each one checks the input first, then does the DML
 -- procedures with INOUT p_id give back the new id
+-- (run after 01_schema.sql; run once on a clean database, see 00_fresh_start.sql)
+-- =====================================================================
 
 -- customers
 CREATE OR REPLACE PROCEDURE sp_create_customer(
@@ -65,23 +68,43 @@ EXCEPTION
 END $$;
 
 CREATE OR REPLACE PROCEDURE sp_register_user(
-  p_username VARCHAR, p_full_name VARCHAR, p_password VARCHAR,
+  p_name VARCHAR, p_email VARCHAR, p_password VARCHAR,
   p_role VARCHAR DEFAULT 'staff')
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
-  IF p_username IS NULL OR TRIM(p_username) = '' THEN
-    RAISE EXCEPTION 'Username is required';
+  IF p_name IS NULL OR TRIM(p_name) = '' THEN
+    RAISE EXCEPTION 'Name is required';
+  END IF;
+  IF p_email IS NULL OR p_email NOT LIKE '%_@_%.__%' THEN
+    RAISE EXCEPTION 'Please enter a valid email';
   END IF;
   IF p_password IS NULL OR LENGTH(p_password) < 20 THEN
     RAISE EXCEPTION 'Password must be hashed before saving';
   END IF;
-  INSERT INTO users (username, full_name, password, role)
-  VALUES (TRIM(p_username), TRIM(p_full_name), p_password, p_role);
+  INSERT INTO users (name, email, password, role)
+  VALUES (TRIM(p_name), LOWER(TRIM(p_email)), p_password, p_role);
 EXCEPTION
   WHEN unique_violation THEN
-    RAISE EXCEPTION 'Username % is already taken', p_username;
+    RAISE EXCEPTION 'Email % is already registered', p_email;
   WHEN check_violation THEN
     RAISE EXCEPTION 'Role must be admin or staff';
+END $$;
+
+-- change (re-hash) a password
+CREATE OR REPLACE PROCEDURE sp_update_password(p_type VARCHAR, p_email VARCHAR, p_password VARCHAR)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF p_password IS NULL OR LENGTH(p_password) < 20 THEN
+    RAISE EXCEPTION 'Password must be hashed before saving';
+  END IF;
+  IF p_type = 'staff' THEN
+    UPDATE users SET password = p_password WHERE lower(email) = lower(TRIM(p_email));
+  ELSE
+    UPDATE customer_accounts SET password = p_password WHERE lower(email) = lower(TRIM(p_email));
+  END IF;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Account not found';
+  END IF;
 END $$;
 
 -- services
@@ -135,7 +158,7 @@ END $$;
 -- orders
 -- ref, unit_price and total are filled in by the trigger
 CREATE OR REPLACE PROCEDURE sp_create_order(
-  p_customer INT, p_service INT, p_qty INT, INOUT p_id INT,
+  p_customer INT, p_service INT, p_qty NUMERIC, INOUT p_id INT,
   p_fulfillment VARCHAR DEFAULT 'pickup', p_extra NUMERIC DEFAULT 0, p_note VARCHAR DEFAULT NULL)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
@@ -156,8 +179,11 @@ EXCEPTION
     RAISE EXCEPTION 'Invalid order data: %', SQLERRM;
 END $$;
 
+DROP PROCEDURE IF EXISTS sp_update_order(INT, INT, NUMERIC, NUMERIC, VARCHAR, VARCHAR);
+
 CREATE OR REPLACE PROCEDURE sp_update_order(
-  p_id INT, p_service INT, p_qty INT, p_extra NUMERIC, p_note VARCHAR, p_fulfillment VARCHAR)
+  p_id INT, p_service INT, p_qty NUMERIC, p_extra NUMERIC, p_note VARCHAR, p_fulfillment VARCHAR,
+  p_customer INT DEFAULT NULL)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE v_status VARCHAR;
 BEGIN
@@ -172,7 +198,7 @@ BEGIN
     RAISE EXCEPTION 'Quantity must be greater than 0';
   END IF;
   UPDATE orders
-     SET service_id = p_service, qty = p_qty, extra_charge = COALESCE(p_extra, 0),
+     SET customer_id = COALESCE(p_customer, customer_id), service_id = p_service, qty = p_qty, extra_charge = COALESCE(p_extra, 0),
          extra_note = NULLIF(TRIM(p_note), ''), fulfillment = p_fulfillment
    WHERE id = p_id;
 EXCEPTION

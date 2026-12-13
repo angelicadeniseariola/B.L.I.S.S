@@ -1,14 +1,25 @@
--- 01_schema.sql
--- tables for BLISS. run this first
+-- =====================================================================
+-- 01_schema.sql   (BLISS - Database Administration Finals)
+-- Tables of the WEBSITE (schema public). Run this first.
+--
+-- RUN ORDER (pgAdmin 4 > Query Tool, press F5 on each file):
+--   01_schema.sql  02_generate_series.sql  03_indexes.sql  04_functions.sql
+--   05_procedures.sql  06_triggers.sql  07_roles.sql
+-- (09_demo.sql = the demo queries for the presentation)
+--
+-- The 1,000,000 generated rows are NOT here. They live in a separate
+-- schema called "bulk" (file 02), so the website can never show them.
+-- =====================================================================
 
 CREATE TABLE IF NOT EXISTS users (
   id         SERIAL PRIMARY KEY,
-  username   VARCHAR(50)  NOT NULL UNIQUE,
-  full_name  VARCHAR(100) NOT NULL,
-  password   VARCHAR(255) NOT NULL,
+  name       VARCHAR(100) NOT NULL,
+  email      VARCHAR(120) NOT NULL,
+  password   VARCHAR(255) NOT NULL,                       -- hashed by PHP
   role       VARCHAR(10)  NOT NULL DEFAULT 'staff' CHECK (role IN ('admin','staff')),
   created_at TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE UNIQUE INDEX IF NOT EXISTS uq_users_email ON users (lower(email));
 
 CREATE TABLE IF NOT EXISTS customers (
   id         SERIAL PRIMARY KEY,
@@ -41,7 +52,7 @@ CREATE TABLE IF NOT EXISTS orders (
   ref          VARCHAR(20) NOT NULL UNIQUE,
   customer_id  INT NOT NULL REFERENCES customers(id),
   service_id   INT NOT NULL REFERENCES services(id),
-  qty          INT NOT NULL CHECK (qty > 0),
+  qty          NUMERIC(10,2) NOT NULL CHECK (qty > 0),     -- decimals allowed (0.5 kg)
   unit_price   NUMERIC(10,2) NOT NULL DEFAULT 0 CHECK (unit_price >= 0),
   extra_charge NUMERIC(10,2) NOT NULL DEFAULT 0 CHECK (extra_charge >= 0),
   extra_note   VARCHAR(100),
@@ -60,7 +71,7 @@ CREATE TABLE IF NOT EXISTS payments (
   order_id    INT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
   amount      NUMERIC(10,2) NOT NULL CHECK (amount > 0),
   method      VARCHAR(20) NOT NULL DEFAULT 'Cash'
-              CHECK (method IN ('Cash','GCash','Maya','Bank Transfer','Other')),
+              CHECK (method IN ('Cash','GCash','QRPh','Credit Card','Debit Card','Maya','Bank Transfer','Other')),
   kind        VARCHAR(10) NOT NULL DEFAULT 'payment' CHECK (kind IN ('deposit','payment')),
   note        VARCHAR(100),
   received_by INT REFERENCES users(id) ON DELETE SET NULL,

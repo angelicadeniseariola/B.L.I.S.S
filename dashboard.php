@@ -3,11 +3,11 @@ require 'config/db.php';
 need();
 $isAdmin = ($_SESSION['u']['role'] ?? '') === 'admin';
 
-$count    = q('SELECT status, COUNT(*) FROM orders GROUP BY status')->fetchAll(PDO::FETCH_KEY_PAIR);
-$due      = (float)q('SELECT COALESCE(SUM(total-paid),0) FROM orders')->fetchColumn();
-$recent   = q('SELECT o.id, o.ref, o.status, o.total, o.paid, c.name customer FROM orders o JOIN customers c ON c.id=o.customer_id ORDER BY o.id DESC LIMIT 5')->fetchAll();
+$count    = q('SELECT * FROM fn_orders_by_status()')->fetchAll(PDO::FETCH_KEY_PAIR);
+$due      = (float)q('SELECT COALESCE(SUM(total-paid),0) FROM orders o WHERE ' . nb('o'))->fetchColumn();
+$recent   = q('SELECT o.id, o.ref, o.status, o.total, o.paid, c.name customer FROM orders o JOIN customers c ON c.id=o.customer_id WHERE ' . nb('o') . ' ORDER BY o.id DESC LIMIT 5')->fetchAll();
 $lowStock = q('SELECT * FROM v_low_stock ORDER BY name LIMIT 5')->fetchAll();
-$flagged  = q('SELECT * FROM v_unclaimed_orders WHERE flagged ORDER BY days_waiting DESC LIMIT 5')->fetchAll();
+$flagged  = q('SELECT v.* FROM v_unclaimed_orders v JOIN orders o ON o.id=v.id WHERE v.flagged AND ' . nb('o') . ' ORDER BY v.days_waiting DESC LIMIT 5')->fetchAll();
 
 $open  = array_sum($count) - (int)($count['Claimed'] ?? 0);
 $ready = (int)($count['Ready for Pickup'] ?? 0);
@@ -17,8 +17,8 @@ if ($isAdmin) {
   $sales = q("SELECT COALESCE(SUM(amount) FILTER (WHERE paid_at::date = CURRENT_DATE),0) AS today,
                      COALESCE(SUM(amount) FILTER (WHERE paid_at >= date_trunc('week', CURRENT_DATE)),0) AS week,
                      COALESCE(SUM(amount) FILTER (WHERE paid_at >= date_trunc('month', CURRENT_DATE)),0) AS month
-                FROM payments")->fetch();
-  $methods = q("SELECT method, SUM(amount) AS total FROM payments WHERE paid_at >= date_trunc('month', CURRENT_DATE) GROUP BY method ORDER BY total DESC")->fetchAll();
+                FROM payments p JOIN orders o ON o.id=p.order_id WHERE " . nb('o'))->fetch();
+  $methods = q("SELECT method, SUM(amount) AS total FROM payments p JOIN orders o ON o.id=p.order_id WHERE " . nb('o') . " AND paid_at >= date_trunc('month', CURRENT_DATE) GROUP BY method ORDER BY total DESC")->fetchAll();
 }
 
 $stats = [
@@ -40,7 +40,7 @@ include 'includes/header.php';
       <a class="btn btn-glass" href="track.php">Track order</a>
     </div>
   </div>
-  <div class="col-md-6"><img class="hero-img img-fluid" alt="Washing machine with laundry and soap bubbles" src="assets/image/hero.png"></div>
+  <div class="col-md-6"><img class="hero-img img-fluid" alt="Washing machine with laundry and soap bubbles" src="assets/image/hero.png?v=2"></div>
 </div>
 
 <div class="row g-3 mb-4">
@@ -124,7 +124,7 @@ include 'includes/header.php';
           <tbody>
             <?php foreach ($recent as $r): ?>
               <tr>
-                <td><a href="order.php?id=<?= (int)$r['id'] ?>" class="text-decoration-none"><span class="mono"><?= e($r['ref']) ?></span></a></td>
+                <td><a href="track.php?ref=<?= urlencode($r['ref']) ?>" class="text-decoration-none"><span class="mono"><?= e($r['ref']) ?></span></a></td>
                 <td><?= e($r['customer']) ?></td>
                 <td><?= badge($r['status']) ?></td>
                 <td class="text-end fw-semibold"><?= money($r['total'] - $r['paid']) ?></td>
@@ -143,12 +143,12 @@ include 'includes/header.php';
         <div class="fw-semibold mb-3">Needs attention</div>
         <?php foreach ($flagged as $r): ?>
           <div class="info-row"><i class="bi bi-hourglass-split text-warning"></i>
-            <span><a href="order.php?id=<?= (int)$r['id'] ?>"><?= e($r['ref']) ?></a> (<?= e($r['customer']) ?>) unclaimed for <?= (int)$r['days_waiting'] ?> days</span>
+            <span><a href="track.php?ref=<?= urlencode($r['ref']) ?>"><?= e($r['ref']) ?></a> (<?= e($r['customer']) ?>) unclaimed for <?= (int)$r['days_waiting'] ?> days</span>
           </div>
         <?php endforeach ?>
         <?php foreach ($lowStock as $r): ?>
           <div class="info-row"><i class="bi bi-exclamation-triangle text-danger"></i>
-            <span><a href="inventory.php"><?= e($r['name']) ?></a>: only <?= (float)$r['stock'] ?> <?= e($r['unit']) ?> left</span>
+            <span><a href="manage.php#inventory"><?= e($r['name']) ?></a>: only <?= (float)$r['stock'] ?> <?= e($r['unit']) ?> left</span>
           </div>
         <?php endforeach ?>
         <?php if (!$flagged && !$lowStock): ?>
