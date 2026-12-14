@@ -1,18 +1,22 @@
--- =====================================================================
--- 05_procedures.sql   STORED PROCEDURES (insert / update / delete)
--- all insert / update / delete go through these (CALL sp_...)
--- each one checks the input first, then does the DML
--- procedures with INOUT p_id give back the new id
--- (run after 01_schema.sql; run once on a clean database, see 00_fresh_start.sql)
--- =====================================================================
-
--- customers
 CREATE OR REPLACE PROCEDURE sp_create_customer(
   p_name VARCHAR, p_phone VARCHAR, p_address VARCHAR, INOUT p_id INT)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE v_dup INT;
 BEGIN
   IF p_name IS NULL OR TRIM(p_name) = '' THEN
     RAISE EXCEPTION 'Customer name is required';
+  END IF;
+  IF NULLIF(TRIM(p_phone), '') IS NOT NULL AND TRIM(p_phone) !~ '^[0-9 +()-]{7,20}$' THEN
+    RAISE EXCEPTION 'Enter a valid mobile number (7 to 20 digits)';
+  END IF;
+
+  SELECT id INTO v_dup FROM customers
+   WHERE lower(name) = lower(TRIM(p_name))
+     AND COALESCE(phone, '') = COALESCE(NULLIF(TRIM(p_phone), ''), '')
+   ORDER BY id LIMIT 1;
+  IF FOUND THEN
+    RAISE EXCEPTION 'Customer "%" already exists (CUS-%). Search for the customer instead of adding again.',
+      TRIM(p_name), LPAD(v_dup::text, 4, '0');
   END IF;
   INSERT INTO customers (name, phone, address)
   VALUES (TRIM(p_name), NULLIF(TRIM(p_phone), ''), NULLIF(TRIM(p_address), ''))
@@ -22,9 +26,20 @@ END $$;
 CREATE OR REPLACE PROCEDURE sp_update_customer(
   p_id INT, p_name VARCHAR, p_phone VARCHAR, p_address VARCHAR)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE v_dup INT;
 BEGIN
   IF p_name IS NULL OR TRIM(p_name) = '' THEN
     RAISE EXCEPTION 'Customer name is required';
+  END IF;
+  IF NULLIF(TRIM(p_phone), '') IS NOT NULL AND TRIM(p_phone) !~ '^[0-9 +()-]{7,20}$' THEN
+    RAISE EXCEPTION 'Enter a valid mobile number (7 to 20 digits)';
+  END IF;
+  SELECT id INTO v_dup FROM customers
+   WHERE id <> p_id AND lower(name) = lower(TRIM(p_name))
+     AND COALESCE(phone, '') = COALESCE(NULLIF(TRIM(p_phone), ''), '')
+   LIMIT 1;
+  IF FOUND THEN
+    RAISE EXCEPTION 'Another customer with the same name and phone number already exists (CUS-%).', LPAD(v_dup::text, 4, '0');
   END IF;
   UPDATE customers
      SET name = TRIM(p_name), phone = NULLIF(TRIM(p_phone), ''), address = NULLIF(TRIM(p_address), '')
@@ -46,12 +61,11 @@ EXCEPTION
     RAISE EXCEPTION 'Cannot delete customer %: the customer still has orders', p_id;
 END $$;
 
--- accounts (sign up / register)
--- customer + account saved together, if one fails both are rolled back
 CREATE OR REPLACE PROCEDURE sp_register_customer_account(
   p_name VARCHAR, p_phone VARCHAR, p_address VARCHAR,
   p_email VARCHAR, p_password VARCHAR, INOUT p_customer_id INT)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE v_existing INT;
 BEGIN
   IF p_email IS NULL OR p_email NOT LIKE '%_@_%.__%' THEN
     RAISE EXCEPTION 'Please enter a valid email';
@@ -59,7 +73,17 @@ BEGIN
   IF p_password IS NULL OR LENGTH(p_password) < 20 THEN
     RAISE EXCEPTION 'Password must be hashed before saving';
   END IF;
-  CALL sp_create_customer(p_name, p_phone, p_address, p_customer_id);
+  SELECT id INTO v_existing FROM customers
+   WHERE lower(name) = lower(TRIM(p_name)) AND phone = NULLIF(TRIM(p_phone), '')
+   ORDER BY id LIMIT 1;
+  IF v_existing IS NOT NULL THEN
+    IF EXISTS (SELECT 1 FROM customer_accounts WHERE customer_id = v_existing) THEN
+      RAISE EXCEPTION 'You already have an account. Please log in instead.';
+    END IF;
+    p_customer_id := v_existing;
+  ELSE
+    CALL sp_create_customer(p_name, p_phone, p_address, p_customer_id);
+  END IF;
   INSERT INTO customer_accounts (customer_id, email, password)
   VALUES (p_customer_id, LOWER(TRIM(p_email)), p_password);
 EXCEPTION
@@ -90,7 +114,6 @@ EXCEPTION
     RAISE EXCEPTION 'Role must be admin or staff';
 END $$;
 
--- change (re-hash) a password
 CREATE OR REPLACE PROCEDURE sp_update_password(p_type VARCHAR, p_email VARCHAR, p_password VARCHAR)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
@@ -155,8 +178,6 @@ EXCEPTION
     RAISE EXCEPTION 'Cannot delete service %: it is used by existing orders', p_id;
 END $$;
 
--- orders
--- ref, unit_price and total are filled in by the trigger
 CREATE OR REPLACE PROCEDURE sp_create_order(
   p_customer INT, p_service INT, p_qty NUMERIC, INOUT p_id INT,
   p_fulfillment VARCHAR DEFAULT 'pickup', p_extra NUMERIC DEFAULT 0, p_note VARCHAR DEFAULT NULL)
@@ -220,7 +241,6 @@ EXCEPTION
     RAISE EXCEPTION 'Invalid status: %', p_status;
 END $$;
 
--- orders with payments can't be deleted
 CREATE OR REPLACE PROCEDURE sp_delete_order(p_id INT)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
@@ -233,7 +253,6 @@ BEGIN
   END IF;
 END $$;
 
--- payments (the trigger blocks overpayment and updates orders.paid)
 CREATE OR REPLACE PROCEDURE sp_record_payment(
   p_order INT, p_amount NUMERIC, p_method VARCHAR DEFAULT 'Cash',
   p_user INT DEFAULT NULL, p_kind VARCHAR DEFAULT 'payment')
@@ -319,4 +338,105 @@ BEGIN
 EXCEPTION
   WHEN check_violation THEN
     RAISE EXCEPTION 'Not enough stock, or invalid reason (restock, used, adjustment)';
+END $$;
+-- delivery, online payment, notifications, reviews
+CREATE OR REPLACE PROCEDURE sp_set_delivery(p_order int, p_customer int, p_area varchar, p_fee numeric, p_same_day boolean)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  UPDATE orders SET delivery_area = p_area, delivery_fee = p_fee, same_day = p_same_day
+   WHERE id = p_order AND customer_id = p_customer;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Order not found.'; END IF;
+END $$;
+
+CREATE OR REPLACE PROCEDURE sp_submit_pay_reference(p_order int, p_customer int, p_ref varchar)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  UPDATE orders SET pay_reference = p_ref
+   WHERE id = p_order AND customer_id = p_customer AND pay_pref = 'online' AND total > paid;
+  IF NOT FOUND THEN RAISE EXCEPTION 'This order is not waiting for an online payment.'; END IF;
+END $$;
+
+CREATE OR REPLACE PROCEDURE sp_set_payment_pref(p_order int, p_customer int, p_pref varchar)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF p_pref IS NULL OR p_pref NOT IN ('cash', 'online') THEN
+    RAISE EXCEPTION 'Choose how you will pay.';
+  END IF;
+  UPDATE orders SET pay_pref = p_pref WHERE id = p_order AND customer_id = p_customer;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Order not found.';
+  END IF;
+END $$;
+
+CREATE OR REPLACE PROCEDURE sp_confirm_online_payment(p_order int, p_method varchar, p_staff int, p_start boolean)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE o orders%ROWTYPE; v_bal numeric; v_next text;
+BEGIN
+  SELECT * INTO o FROM orders WHERE id = p_order FOR UPDATE;
+  v_bal := o.total - o.paid;
+  IF o.id IS NULL OR o.pay_pref <> 'online' OR o.pay_reference IS NULL OR v_bal <= 0 THEN
+    RAISE EXCEPTION 'This order has no online payment waiting for confirmation.';
+  END IF;
+
+  CALL sp_record_payment(p_order, v_bal, p_method, p_staff, 'payment'::varchar);
+
+  IF p_start AND o.status = 'Received' THEN
+    CALL sp_update_order_status(p_order, 'Washing'::varchar);
+    v_next := 'Your laundry is now being washed.';
+  ELSIF o.status = 'Received' THEN
+    v_next := 'We will start on your laundry soon.';
+  ELSE
+    v_next := 'We are working on your laundry.';
+  END IF;
+
+  INSERT INTO customer_notifications (customer_id, order_id, message)
+  VALUES (o.customer_id, o.id, 'Payment confirmed! You paid ₱' || to_char(v_bal, 'FM999999990.00') || ' online for ' || o.ref || '. '
+          || v_next || ' Thank you for choosing our service! Tap here to track your laundry and view your claim stub.');
+END $$;
+
+CREATE OR REPLACE PROCEDURE sp_reject_online_payment(p_order int)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE o orders%ROWTYPE;
+BEGIN
+  SELECT * INTO o FROM orders WHERE id = p_order FOR UPDATE;
+  IF o.id IS NULL OR o.pay_reference IS NULL OR o.total <= o.paid THEN
+    RAISE EXCEPTION 'This order has no online payment waiting for confirmation.';
+  END IF;
+  UPDATE orders SET pay_reference = NULL WHERE id = p_order;
+  INSERT INTO customer_notifications (customer_id, order_id, message)
+  VALUES (o.customer_id, o.id, 'We could not verify your payment for ' || o.ref || '. Please check your receipt and send the correct reference number.');
+END $$;
+
+CREATE OR REPLACE PROCEDURE sp_mark_notifications_read(p_customer int, p_id int DEFAULT NULL)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  UPDATE customer_notifications
+     SET is_read = TRUE
+   WHERE customer_id = p_customer
+     AND NOT is_read
+     AND (p_id IS NULL OR id = p_id);
+END $$;
+
+CREATE OR REPLACE PROCEDURE sp_submit_review(p_order int, p_customer int, p_rating int, p_comment varchar)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_status text;
+BEGIN
+  IF p_rating IS NULL OR p_rating NOT BETWEEN 1 AND 5 THEN
+    RAISE EXCEPTION 'Please choose a rating from 1 to 5 stars.';
+  END IF;
+
+  SELECT status INTO v_status FROM orders WHERE id = p_order AND customer_id = p_customer;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Order not found.';
+  END IF;
+  IF v_status <> 'Claimed' THEN
+    RAISE EXCEPTION 'You can review an order once you have received it.';
+  END IF;
+  IF EXISTS (SELECT 1 FROM customer_reviews WHERE order_id = p_order) THEN
+    RAISE EXCEPTION 'You already reviewed this order.';
+  END IF;
+
+  INSERT INTO customer_reviews (order_id, customer_id, rating, comment)
+  VALUES (p_order, p_customer, p_rating, NULLIF(btrim(p_comment), ''));
 END $$;

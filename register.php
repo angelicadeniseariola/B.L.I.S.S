@@ -1,6 +1,6 @@
 <?php
 require 'config/db.php';
-$first = (int)q('SELECT COUNT(*) FROM users')->fetchColumn() === 0;   
+$first = (int)q('SELECT fn_user_count()')->fetchColumn() === 0;   
 if (!$first) need('admin');                                           
 $err = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -28,7 +28,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
   }
 }
-$users = $first ? [] : q('SELECT id, name, email, role FROM users ORDER BY id')->fetchAll();
+$users = $first ? [] : q('SELECT * FROM fn_list_users()')->fetchAll();
 $title = $first ? 'Create owner account' : 'Staff accounts';
 include 'includes/header.php';
 ?>

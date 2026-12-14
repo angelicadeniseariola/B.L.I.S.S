@@ -1,5 +1,3 @@
-/* Public landing page (index.php). Builds on style.css tokens. */
-
 html { scroll-behavior: smooth; scroll-padding-top: 72px }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto } }
 

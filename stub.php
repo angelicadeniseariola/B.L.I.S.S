@@ -1,8 +1,13 @@
 <?php
 require 'config/db.php';
-need();
-$o = q('SELECT o.*, c.name customer, c.phone, s.name service, s.unit FROM orders o JOIN customers c ON c.id=o.customer_id JOIN services s ON s.id=o.service_id WHERE o.id=?', [(int)($_GET['id'] ?? 0)])->fetch();
+$isCust = empty($_SESSION['u']) && !empty($_SESSION['c']);
+if (!$isCust) need();
+$o = q('SELECT * FROM fn_get_order(?::int)', [(int)($_GET['id'] ?? 0)])->fetch();
 if (!$o) {
+  http_response_code(404);
+  exit('Order not found.');
+}
+if ($isCust && (int)$o['customer_id'] !== (int)$_SESSION['c']['customer_id']) {   // sariling order lang
   http_response_code(404);
   exit('Order not found.');
 }
@@ -86,6 +91,7 @@ $ful = $o['fulfillment'] ?? 'pickup';
         <div class="row-kv"><span>Quantity</span><strong><?= (float)$o['qty'] ?> <?= e($o['unit']) ?></strong></div>
         <div class="row-kv"><span>Claim type</span><strong><?= $ful === 'delivery' ? 'Delivery' : 'Pick-up' ?></strong></div>
         <div class="row-kv"><span>Date received</span><strong><?= e(date('M j, Y g:i A', strtotime($o['created_at']))) ?></strong></div>
+        <?php if ((float)($o['delivery_fee'] ?? 0) > 0): ?><div class="row-kv"><span>Delivery fee</span><strong><?= money($o['delivery_fee']) ?></strong></div><?php endif ?>
         <div class="row-kv"><span>Total</span><strong><?= money($o['total']) ?></strong></div>
         <div class="row-kv"><span>Paid</span><strong><?= money($o['paid']) ?></strong></div>
         <div class="row-kv"><span>Balance</span><strong><?= money($bal) ?></strong></div>
@@ -95,9 +101,9 @@ $ful = $o['fulfillment'] ?? 'pickup';
   </div>
   <div class="text-center mb-2 d-print-none">
     <button class="btn btn-primary" onclick="window.print()"><i class="bi bi-printer"></i> Print stub</button>
-    <a class="btn btn-light" href="orders.php">Back to orders</a>
+    <a class="btn btn-light" href="<?= $isCust ? 'track.php' : 'orders.php' ?>">Back to orders</a>
   </div>
-  <div class="text-center small text-muted mb-4 px-3 d-print-none">
+  <div class="text-center small text-muted mb-4 px-3 d-print-none"<?= $isCust ? ' hidden' : '' ?>>
     The QR opens: <a href="<?= e($url) ?>" target="_blank"><?= e($url) ?></a><br>
     For a phone to open it, the phone must be on the same Wi-Fi as this PC.
   </div>

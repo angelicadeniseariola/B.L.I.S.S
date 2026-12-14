@@ -1,21 +1,8 @@
--- =====================================================================
--- 01_schema.sql   (BLISS - Database Administration Finals)
--- Tables of the WEBSITE (schema public). Run this first.
---
--- RUN ORDER (pgAdmin 4 > Query Tool, press F5 on each file):
---   01_schema.sql  02_generate_series.sql  03_indexes.sql  04_functions.sql
---   05_procedures.sql  06_triggers.sql  07_roles.sql
--- (09_demo.sql = the demo queries for the presentation)
---
--- The 1,000,000 generated rows are NOT here. They live in a separate
--- schema called "bulk" (file 02), so the website can never show them.
--- =====================================================================
-
 CREATE TABLE IF NOT EXISTS users (
   id         SERIAL PRIMARY KEY,
   name       VARCHAR(100) NOT NULL,
   email      VARCHAR(120) NOT NULL,
-  password   VARCHAR(255) NOT NULL,                       -- hashed by PHP
+  password   VARCHAR(255) NOT NULL,                       
   role       VARCHAR(10)  NOT NULL DEFAULT 'staff' CHECK (role IN ('admin','staff')),
   created_at TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -29,7 +16,6 @@ CREATE TABLE IF NOT EXISTS customers (
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- customer login (password is hashed by PHP)
 CREATE TABLE IF NOT EXISTS customer_accounts (
   id          SERIAL PRIMARY KEY,
   customer_id INT NOT NULL UNIQUE REFERENCES customers(id) ON DELETE CASCADE,
@@ -52,7 +38,7 @@ CREATE TABLE IF NOT EXISTS orders (
   ref          VARCHAR(20) NOT NULL UNIQUE,
   customer_id  INT NOT NULL REFERENCES customers(id),
   service_id   INT NOT NULL REFERENCES services(id),
-  qty          NUMERIC(10,2) NOT NULL CHECK (qty > 0),     -- decimals allowed (0.5 kg)
+  qty          NUMERIC(10,2) NOT NULL CHECK (qty > 0),     
   unit_price   NUMERIC(10,2) NOT NULL DEFAULT 0 CHECK (unit_price >= 0),
   extra_charge NUMERIC(10,2) NOT NULL DEFAULT 0 CHECK (extra_charge >= 0),
   extra_note   VARCHAR(100),
@@ -63,7 +49,12 @@ CREATE TABLE IF NOT EXISTS orders (
   fulfillment  VARCHAR(10) NOT NULL DEFAULT 'pickup' CHECK (fulfillment IN ('pickup','delivery')),
   created_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   ready_at     TIMESTAMP,
-  claimed_at   TIMESTAMP
+  claimed_at   TIMESTAMP,
+  delivery_area VARCHAR(20),
+  delivery_fee  NUMERIC(10,2) NOT NULL DEFAULT 0 CHECK (delivery_fee >= 0),
+  same_day      BOOLEAN NOT NULL DEFAULT FALSE,
+  pay_pref      VARCHAR(10) NOT NULL DEFAULT 'cash' CHECK (pay_pref IN ('cash','online')),
+  pay_reference VARCHAR(40)
 );
 
 CREATE TABLE IF NOT EXISTS payments (
@@ -105,15 +96,6 @@ CREATE TABLE IF NOT EXISTS stock_movements (
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE TABLE IF NOT EXISTS notifications (
-  id       SERIAL PRIMARY KEY,
-  order_id INT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
-  channel  VARCHAR(10) NOT NULL DEFAULT 'sms' CHECK (channel IN ('sms','call','other')),
-  message  VARCHAR(300) NOT NULL,
-  sent_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
--- audit trail (filled by triggers)
 CREATE TABLE IF NOT EXISTS audit_log (
   id         SERIAL PRIMARY KEY,
   table_name VARCHAR(30) NOT NULL,
@@ -124,14 +106,36 @@ CREATE TABLE IF NOT EXISTS audit_log (
   changed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- starting data
+CREATE TABLE IF NOT EXISTS customer_notifications (
+  id          SERIAL PRIMARY KEY,
+  customer_id INT          NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  order_id    INT          REFERENCES orders(id) ON DELETE CASCADE,
+  message     TEXT         NOT NULL,
+  is_read     BOOLEAN      NOT NULL DEFAULT FALSE,
+  created_at  TIMESTAMP    NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_cust_notif_lookup
+  ON customer_notifications (customer_id, is_read, id DESC);
+
+CREATE TABLE IF NOT EXISTS customer_reviews (
+  id          SERIAL PRIMARY KEY,
+  order_id    INT          NOT NULL UNIQUE REFERENCES orders(id) ON DELETE CASCADE,  
+  customer_id INT          NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  rating      SMALLINT     NOT NULL CHECK (rating BETWEEN 1 AND 5),
+  comment     VARCHAR(500),
+  created_at  TIMESTAMP    NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_cust_reviews_customer ON customer_reviews (customer_id);
+
 INSERT INTO services (name, category, price, unit) VALUES
-  ('Wash & Fold',          'Laundry',      60,  'load'),
-  ('Wash, Dry & Fold',     'Laundry',      90,  'load'),
-  ('Dry Only',             'Laundry',      40,  'load'),
-  ('Wash by Kilo',         'Laundry',      35,  'kg'),
+  ('Wash & Fold',          'Laundry',       60, 'load'),
+  ('Wash, Dry & Fold',     'Laundry',      170, 'load'),
+  ('Wash Only',            'Laundry',      100, 'load'),
+  ('Dry Only',             'Laundry',      100, 'load'),
+  ('Handwash',             'Laundry',       25, 'pc'),
+  ('Wash by Kilo',         'Laundry',       35, 'kg'),
   ('Comforter / Bedsheet', 'Laundry',      150, 'pc'),
-  ('Pressing',             'Laundry',      15,  'pc'),
+  ('Pressing',             'Laundry',       15, 'pc'),
   ('Dry Cleaning',         'Dry Cleaning', 120, 'pc')
 ON CONFLICT (name) DO NOTHING;
 

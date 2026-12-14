@@ -1,6 +1,4 @@
 <?php
-// Navbar for visitors who are not logged in.
-// $navBase is '' on index.php (same-page anchors) and 'index.php' on other pages.
 $navBase  = $navBase ?? '';
 $navItems = ['home' => 'Home', 'services' => 'Services', 'pricing' => 'Pricing', 'book' => 'Book', 'location' => 'Location'];
 ?>

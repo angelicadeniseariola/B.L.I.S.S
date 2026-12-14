@@ -1,16 +1,12 @@
 <?php
-// index.php = public landing page (for visitors who are not logged in).
-// Order tracking moved to track.php.
 require 'config/db.php';
+require_once 'includes/delivery.php';
 
-// old claim-stub QR codes pointed to index.php?ref=...  -> send them to the track page
 if (isset($_GET['ref'])) { header('Location: track.php?ref=' . urlencode((string)$_GET['ref'])); exit; }
 
-// logged-in users go to their own home
 if (!empty($_SESSION['u'])) { header('Location: dashboard.php'); exit; }
 if (!empty($_SESSION['c'])) { header('Location: account.php'); exit; }
 
-// ---- shop details (edit here) ------------------------------------------------
 $SHOP_ADDRESS = 'A. Bonifacio cor. JP Laurel St., Poblacion II, Sto. Tomas City, Batangas';
 $SHOP_HOURS   = 'Open daily, 7:00 AM to 7:00 PM';
 $PHONES       = [['(043) 726 4678', '+63437264678'], ['0960 3223 325', '+639603223325']];
@@ -18,10 +14,11 @@ $MAP_EMBED    = 'https://maps.google.com/maps?q=14.1089206,121.1421415&z=18&outp
 $MAP_OPEN     = 'https://www.google.com/maps/place/Bubbles+Laundry+Services/@14.1089206,121.1421415,19z/data=!3m1!4b1!4m6!3m5!1s0x33bd6553163235e7:0xef839bec386e3871!8m2!3d14.1089206!4d121.1421415!16s%2Fg%2F11l5l8pcps';
 $MAP_DIRS     = 'https://www.google.com/maps/dir/?api=1&destination=14.1089206,121.1421415';
 
-// Short descriptions and icons per service. Services added later fall back to the defaults.
 $INFO = [
   'Wash & Fold'          => ['bi-droplet-half', 'Everyday clothes washed with care and neatly folded.'],
   'Wash, Dry & Fold'     => ['bi-stars', 'The full service: washed, machine-dried and folded, ready to wear.'],
+  'Wash Only'            => ['bi-droplet', 'Washing only, up to 7 kg per load.'],
+  'Handwash'             => ['bi-hand-index', 'Hand-washed piece by piece for delicate items.'],
   'Dry Only'             => ['bi-wind', 'Already washed? We will dry it for you.'],
   'Wash by Kilo'         => ['bi-bag-check', 'Pay only for the weight of your laundry.'],
   'Comforter / Bedsheet' => ['bi-moon-stars', 'Bulky bedding cleaned and fluffed.'],
@@ -30,7 +27,6 @@ $INFO = [
 ];
 $TINT = [['#e3f1fb', '#1b6ca8'], ['#dcf7f3', '#0b8a7d'], ['#ffeadb', '#c2570c'], ['#ece6fb', '#6b4fc4']];
 
-// read through the function (bliss_app has no direct INSERT/UPDATE, but fn_ is fine)
 $services = q('SELECT * FROM fn_list_services()')->fetchAll();
 usort($services, fn($a, $b) => [$a['category'] !== 'Laundry', $a['category'], $a['id']] <=> [$b['category'] !== 'Laundry', $b['category'], $b['id']]);
 $groups = [];
@@ -165,7 +161,10 @@ foreach ($services as $s) $groups[$s['category'] ?: 'Laundry'][] = $s;
           <div class="card h-100">
             <div class="card-body">
               <div class="fw-bold mb-3">Good to know</div>
-              <div class="info-row"><i class="bi bi-truck"></i><span>Free pick-up and delivery within Poblacion (min. 2 loads).</span></div>
+              <div class="info-row"><i class="bi bi-truck"></i><span>Delivery fee: <?php foreach (DELIVERY_AREAS as $a) echo '<br>' . e($a['label']) . ': ' . money($a['fee']); ?><br>Free in Poblacion for <?= FREE_MIN_LOADS ?> loads or more.<br>Same day delivery: add <?= money(SAME_DAY_FEE) ?>. Conditions may apply.</span></div>
+              <div class="info-row"><i class="bi bi-basket"></i><span>1 load = maximum of 7 kg. Dry cleaning takes 2-3 days.</span></div>
+              <div class="info-row"><i class="bi bi-credit-card"></i><span>At the shop we accept cash, GCash, QRPh, credit and debit cards.</span></div>
+              <div class="info-row"><i class="bi bi-cash-coin"></i><span>Cash: pay our rider on delivery. Online: pay right after ordering.</span></div>
               <div class="info-row"><i class="bi bi-info-circle"></i><span>Final price depends on your laundry's weight or count. We confirm it when we receive it.</span></div>
               <div class="info-row"><i class="bi bi-chat-dots"></i><span>Have a special item such as a rug or a gown? Call us and we will quote it.</span></div>
               <a class="btn btn-primary w-100 mt-2" href="#book">Book now</a>
@@ -261,7 +260,6 @@ foreach ($services as $s) $groups[$s['category'] ?: 'Laundry'][] = $s;
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
   <script>
-    // close the mobile menu after tapping a link
     document.querySelectorAll('#publicNav .nav-link').forEach(function(a) {
       a.addEventListener('click', function() {
         var c = document.getElementById('nav');

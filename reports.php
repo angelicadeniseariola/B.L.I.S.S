@@ -8,21 +8,21 @@ if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $from)) $from = date('Y-m-01');
 if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $to))   $to   = date('Y-m-d');
 
 $sets = [
-  'daily' => ['Daily sales (last 30 days)', q('SELECT * FROM v_daily_sales ORDER BY sale_date DESC LIMIT 30')->fetchAll(),
+  'daily' => ['Daily sales (last 30 days)', q('SELECT * FROM fn_daily_sales()')->fetchAll(),
     ['sale_date' => 'Date', 'payments' => 'Payments', 'collected' => 'Collected'], ['collected']],
-  'weekly' => ['Weekly sales (last 12 weeks)', q('SELECT * FROM v_weekly_sales ORDER BY week_start DESC LIMIT 12')->fetchAll(),
+  'weekly' => ['Weekly sales (last 12 weeks)', q('SELECT * FROM fn_weekly_sales()')->fetchAll(),
     ['week_start' => 'Week starting', 'payments' => 'Payments', 'collected' => 'Collected'], ['collected']],
-  'monthly' => ['Monthly sales (last 12 months)', q('SELECT * FROM v_monthly_sales ORDER BY month_start DESC LIMIT 12')->fetchAll(),
+  'monthly' => ['Monthly sales (last 12 months)', q('SELECT * FROM fn_monthly_sales()')->fetchAll(),
     ['month_start' => 'Month starting', 'payments' => 'Payments', 'collected' => 'Collected'], ['collected']],
-  'methods' => ["Income by payment method ($from to $to)", q('SELECT method, COUNT(*) n, SUM(amount) total FROM payments p JOIN orders o ON o.id=p.order_id WHERE ' . nb('o') . ' AND paid_at::date BETWEEN ? AND ? GROUP BY method ORDER BY total DESC', [$from, $to])->fetchAll(),
+  'methods' => ["Income by payment method ($from to $to)", q('SELECT * FROM fn_sales_by_method(?::date, ?::date)', [$from, $to])->fetchAll(),
     ['method' => 'Method', 'n' => 'Payments', 'total' => 'Total'], ['total']],
   'byservice' => ["Sales by service ($from to $to)", q('SELECT * FROM fn_sales_by_service(?::date, ?::date)', [$from, $to])->fetchAll(),
     ['service_name' => 'Service', 'orders_count' => 'Orders', 'total_qty' => 'Quantity', 'total_billed' => 'Total billed'], ['total_billed']],
-  'unpaid' => ['Unpaid orders', q('SELECT ref, customer, phone, status, total, paid, balance FROM v_unpaid_orders ORDER BY created_at')->fetchAll(),
+  'unpaid' => ['Unpaid orders (latest 200 on screen, CSV has all)', q('SELECT * FROM fn_unpaid_orders(?::int)', [($_GET['csv'] ?? '') === 'unpaid' ? null : 200])->fetchAll(),
     ['ref' => 'Ref', 'customer' => 'Customer', 'phone' => 'Phone', 'status' => 'Status', 'total' => 'Total', 'paid' => 'Paid', 'balance' => 'Balance'], ['total', 'paid', 'balance']],
-  'unclaimed' => ['Unclaimed laundry (Ready for Pickup)', q('SELECT ref, customer, phone, balance, days_waiting FROM v_unclaimed_orders ORDER BY days_waiting DESC')->fetchAll(),
+  'unclaimed' => ['Unclaimed laundry (Ready for Pickup)', q('SELECT * FROM fn_unclaimed_orders()')->fetchAll(),
     ['ref' => 'Ref', 'customer' => 'Customer', 'phone' => 'Phone', 'balance' => 'Balance', 'days_waiting' => 'Days waiting'], ['balance']],
-  'lowstock' => ['Low stock', q('SELECT name, unit, stock, reorder_level FROM v_low_stock ORDER BY name')->fetchAll(),
+  'lowstock' => ['Low stock', q('SELECT * FROM fn_list_inventory(TRUE)')->fetchAll(),
     ['name' => 'Item', 'unit' => 'Unit', 'stock' => 'Stock', 'reorder_level' => 'Reorder level'], []],
 ];
 
@@ -39,7 +39,7 @@ if ($csv !== '' && isset($sets[$csv])) {
     $line = [];
     foreach (array_keys($cols) as $k) {
       $v = (string)($r[$k] ?? '');
-      if ($v !== '' && strpos('=+-@', $v[0]) !== false && !is_numeric($v)) $v = "'" . $v; // iwas CSV formula injection
+      if ($v !== '' && strpos('=+-@', $v[0]) !== false && !is_numeric($v)) $v = "'" . $v; 
       $line[] = $v;
     }
     fputcsv($out, $line);
@@ -52,10 +52,9 @@ include 'includes/header.php';
 ?>
 <?php
 $collected = array_sum(array_column($sets['methods'][1], 'total'));
-$unpaidSum = array_sum(array_column($sets['unpaid'][1], 'balance'));
+$unpaidSum = (float)q('SELECT fn_unpaid_total()')->fetchColumn();
 $range     = date('M j', strtotime($from)) . ' - ' . date('M j, Y', strtotime($to));
 
-// tab => [icon, label, report keys inside the tab]
 $tabs = [
   'sales'     => ['bi-graph-up', 'Sales', ['daily', 'weekly', 'monthly']],
   'methods'   => ['bi-wallet2', 'Income', ['methods', 'byservice']],
@@ -156,14 +155,12 @@ $dateFormats = ['sale_date' => 'M j, Y', 'week_start' => 'M j, Y', 'month_start'
 </div>
 
 <script>
-  // Daily / Weekly / Monthly switch
   document.querySelectorAll('.period').forEach(function(radio) {
     radio.addEventListener('change', function() {
       document.querySelectorAll('#sales [data-report]').forEach(function(c) { c.hidden = c.dataset.report !== radio.value; });
     });
   });
 
-  // reports.php#unpaid etc. opens that tab
   document.addEventListener('DOMContentLoaded', function() {
     function open() {
       var h = location.hash.replace('#', '');

@@ -2,7 +2,8 @@
 $current = basename($_SERVER['SCRIPT_NAME']);
 $user    = $_SESSION['u'] ?? null;
 $isAdmin = ($user['role'] ?? '') === 'admin';
-$guest   = !$user && empty($_SESSION['c']);   // not logged in: show the public navbar
+$cust    = !$user && !empty($_SESSION['c']);   
+$guest   = !$user && !$cust;                   
 
 $links = [];
 if ($user) {
@@ -51,15 +52,17 @@ $adminActive = isset($adminLinks[$current]);
   </style>
 </head>
 
-<body>
+<body class="d-flex flex-column min-vh-100">
 
   <?php if ($guest) {
-    $navBase = 'index.php';   // anchors go back to the landing page
+    $navBase = 'index.php';   
     include __DIR__ . '/public_nav.php';
+  } elseif ($cust) {
+    include __DIR__ . '/customer_nav.php';
   } else { ?>
   <nav class="navbar navbar-expand-md navbar-dark bliss-nav sticky-top py-0">
     <div class="container">
-      <a class="navbar-brand brand" href="<?= $user ? 'dashboard.php' : 'account.php' ?>">
+      <a class="navbar-brand brand" href="dashboard.php">
         <img src="assets/image/logo.png" height="40" alt="Bubbles Laundry Services logo" style="border-radius:8px">
         <span class="brand-text">B.L.I.S.S.<small>Bubbles Laundry</small></span>
       </a>
@@ -87,20 +90,15 @@ $adminActive = isset($adminLinks[$current]);
         </ul>
 
         <div class="d-flex align-items-center gap-2 pb-2 pb-md-0">
-          <?php if ($user): ?>
-            <span class="small text-white-50 d-none d-lg-inline"><i class="bi bi-person-circle"></i> <?= e($user['name']) ?></span>
-            <a class="btn btn-accent btn-sm" href="auth.php?a=logout"><i class="bi bi-box-arrow-right"></i> Log out</a>
-          <?php else: ?>
-            <a class="btn btn-glass btn-sm" href="account.php"><i class="bi bi-person-circle"></i> My account</a>
-            <a class="btn btn-accent btn-sm" href="auth.php?a=logout"><i class="bi bi-box-arrow-right"></i> Log out</a>
-          <?php endif ?>
+          <span class="small text-white-50 d-none d-lg-inline"><i class="bi bi-person-circle"></i> <?= e($user['name']) ?></span>
+          <a class="btn btn-accent btn-sm" href="auth.php?a=logout"><i class="bi bi-box-arrow-right"></i> Log out</a>
         </div>
       </div>
     </div>
   </nav>
   <?php } ?>
 
-  <main class="container py-4">
+  <main class="container py-4 flex-grow-1">
     <?php if (!empty($_SESSION['err'])): ?>
       <div class="alert alert-danger alert-dismissible fade show" role="alert">
         <?= e($_SESSION['err']) ?>

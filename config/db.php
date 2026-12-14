@@ -3,33 +3,31 @@ ini_set('session.use_strict_mode', '1');
 session_set_cookie_params(['httponly' => true, 'samesite' => 'Lax']);
 session_start();
 
-// Real credentials go in config/db.local.php (ignored by git). See db.local.example.php
 if (is_file(__DIR__ . '/db.local.php')) require __DIR__ . '/db.local.php';
-defined('DB_HOST') || define('DB_HOST', 'localhost');
+defined('DB_HOST') || define('DB_HOST', 'localhost');   
 defined('DB_PORT') || define('DB_PORT', '5432');
 defined('DB_NAME') || define('DB_NAME', 'bliss');
-defined('DB_USER') || define('DB_USER', 'postgres');
-defined('STAFF_CODE') || define('STAFF_CODE', '');   // code needed to sign up as staff/admin; change it in db.local.php
-defined('DB_PASS') || define('DB_PASS', '');   // no real password in the committed file
+defined('DB_PASSWORDS') || define('DB_PASSWORDS', []);
+defined('STAFF_CODE') || define('STAFF_CODE', '');   
+
+$dbRole = 'bliss_guest';
+if (!empty($_SESSION['u']))     $dbRole = $_SESSION['u']['role'] === 'admin' ? 'bliss_admin' : 'bliss_staff';
+elseif (!empty($_SESSION['c'])) $dbRole = 'bliss_customer';
+
+$dsn = 'pgsql:host=' . DB_HOST . ';port=' . DB_PORT . ';dbname=' . DB_NAME;
+if (strpos(DB_HOST, ',') !== false) $dsn .= ';target_session_attrs=read-write';   
 
 try {
-    $pdo = new PDO('pgsql:host=' . DB_HOST . ';port=' . DB_PORT . ';dbname=' . DB_NAME, DB_USER, DB_PASS, [
+    $pdo = new PDO($dsn, $dbRole, DB_PASSWORDS[$dbRole] ?? '', [
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        PDO::ATTR_TIMEOUT => 3,
     ]);
 } catch (PDOException $x) {
     http_response_code(500);
     error_log('BLISS DB connect failed: ' . $x->getMessage());
     $local = in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true);
     exit('Cannot connect to the database. Check config/db.local.php.' . ($local ? '<br><small>' . htmlspecialchars($x->getMessage()) . '</small>' : ''));
-}
-
-// Do the 1M generate_series rows exist (is_bulk)? If so, the website must hide them.
-$HAS_BULK = (bool)$pdo->query("SELECT 1 FROM information_schema.columns WHERE table_name='orders' AND column_name='is_bulk'")->fetchColumn();
-function nb($alias)   // SQL condition: only real (website) rows
-{
-    global $HAS_BULK;
-    return $HAS_BULK ? "NOT $alias.is_bulk" : 'TRUE';
 }
 
 const STATUS = ['Received', 'Washing', 'Drying', 'Folding/Pressing', 'Ready for Pickup', 'Claimed'];
@@ -63,9 +61,16 @@ function badge($s, $ful = 'pickup')
     $i = array_search($s, STATUS);
     return '<span class="sbadge" style="background:' . SCOLOR[$i === false ? 0 : $i] . '">' . e(status_label($s, $ful)) . '</span>';
 }
+function stars($n)   
+{
+    $n = max(0, min(5, (int)round((float)$n)));
+    $h = '';
+    for ($i = 1; $i <= 5; $i++) $h .= '<i class="bi bi-star' . ($i <= $n ? '-fill' : '') . ' text-warning"></i>';
+    return '<span role="img" aria-label="' . $n . ' out of 5 stars">' . $h . '</span>';
+}
 function need($role = null)
 {
-    if (empty($_SESSION['u'])) {
+        if (empty($_SESSION['u'])) {
         header('Location: ' . (!empty($_SESSION['c']) ? 'account.php' : 'auth.php'));
         exit;
     }
@@ -87,6 +92,16 @@ function flash($key, $msg)
 function pg_msg(PDOException $x, $default = 'Something went wrong.')
 {
     return preg_match('/ERROR:\s+(.+?)(?:\R|$)/', $x->getMessage(), $m) ? $m[1] : $default;
+}
+
+if ($dbRole !== 'bliss_guest') {
+    $who = !empty($_SESSION['u']) ? ['staff', $_SESSION['u']['id'], $_SESSION['u']['name']]
+                                  : ['customer', $_SESSION['c']['customer_id'], $_SESSION['c']['name']];
+    if (!q('SELECT fn_session_ok(?, ?::int, ?)', $who)->fetchColumn()) {
+        $_SESSION = [];
+        header('Location: auth.php');
+        exit;
+    }
 }
 
 // CSRF

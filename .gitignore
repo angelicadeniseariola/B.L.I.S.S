@@ -1,5 +1,6 @@
 # real database credentials
 config/db.local.php
+database/set_passwords.sql
 
 # misc
 .env
@@ -8,3 +9,6 @@ config/db.local.php
 Thumbs.db
 .vscode/
 .idea/
+config/db.local.php
+database/set passwords.sql
+database/set_passwords.sql

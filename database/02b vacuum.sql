@@ -1,0 +1,3 @@
+VACUUM ANALYZE orders;
+VACUUM ANALYZE payments;
+VACUUM ANALYZE customers;

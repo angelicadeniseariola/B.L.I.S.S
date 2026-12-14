@@ -4,21 +4,21 @@ need();
 $isAdmin = ($_SESSION['u']['role'] ?? '') === 'admin';
 
 $count    = q('SELECT * FROM fn_orders_by_status()')->fetchAll(PDO::FETCH_KEY_PAIR);
-$due      = (float)q('SELECT COALESCE(SUM(total-paid),0) FROM orders o WHERE ' . nb('o'))->fetchColumn();
-$recent   = q('SELECT o.id, o.ref, o.status, o.total, o.paid, c.name customer FROM orders o JOIN customers c ON c.id=o.customer_id WHERE ' . nb('o') . ' ORDER BY o.id DESC LIMIT 5')->fetchAll();
-$lowStock = q('SELECT * FROM v_low_stock ORDER BY name LIMIT 5')->fetchAll();
-$flagged  = q('SELECT v.* FROM v_unclaimed_orders v JOIN orders o ON o.id=v.id WHERE v.flagged AND ' . nb('o') . ' ORDER BY v.days_waiting DESC LIMIT 5')->fetchAll();
+$due      = (float)q('SELECT fn_unpaid_total()')->fetchColumn();
+$recent   = q('SELECT * FROM fn_search_orders(NULL, NULL, FALSE, 5, 0)')->fetchAll();
+$lowStock = array_slice(q('SELECT * FROM fn_list_inventory(TRUE)')->fetchAll(), 0, 5);
+$flagged  = array_slice(array_filter(q('SELECT * FROM fn_unclaimed_orders()')->fetchAll(), fn($r) => $r['flagged']), 0, 5);
+
+$rv       = q('SELECT * FROM fn_review_summary()')->fetch();
+$latestRv = q('SELECT * FROM fn_latest_reviews(4)')->fetchAll();
 
 $open  = array_sum($count) - (int)($count['Claimed'] ?? 0);
 $ready = (int)($count['Ready for Pickup'] ?? 0);
 
 $sales = $methods = null;
 if ($isAdmin) {
-  $sales = q("SELECT COALESCE(SUM(amount) FILTER (WHERE paid_at::date = CURRENT_DATE),0) AS today,
-                     COALESCE(SUM(amount) FILTER (WHERE paid_at >= date_trunc('week', CURRENT_DATE)),0) AS week,
-                     COALESCE(SUM(amount) FILTER (WHERE paid_at >= date_trunc('month', CURRENT_DATE)),0) AS month
-                FROM payments p JOIN orders o ON o.id=p.order_id WHERE " . nb('o'))->fetch();
-  $methods = q("SELECT method, SUM(amount) AS total FROM payments p JOIN orders o ON o.id=p.order_id WHERE " . nb('o') . " AND paid_at >= date_trunc('month', CURRENT_DATE) GROUP BY method ORDER BY total DESC")->fetchAll();
+  $sales   = q('SELECT * FROM fn_sales_summary()')->fetch();
+  $methods = q('SELECT * FROM fn_sales_by_method(?::date, ?::date)', [date('Y-m-01'), date('Y-m-d')])->fetchAll();
 }
 
 $stats = [
@@ -154,6 +154,30 @@ include 'includes/header.php';
         <?php if (!$flagged && !$lowStock): ?>
           <div class="info-row mb-0"><i class="bi bi-check-circle text-success"></i><span>All clear: no unclaimed laundry or low stock.</span></div>
         <?php endif ?>
+      </div>
+    </div>
+
+    <div class="card mt-4">
+      <div class="card-body">
+        <div class="d-flex justify-content-between align-items-start mb-3">
+          <div class="fw-semibold">Customer reviews</div>
+          <?php if ($rv['n']): ?>
+            <div class="text-end">
+              <span class="fw-bold fs-5"><?= e($rv['avg_rating']) ?></span> <?= stars($rv['avg_rating']) ?>
+              <div class="page-sub"><?= (int)$rv['n'] ?> review<?= (int)$rv['n'] === 1 ? '' : 's' ?></div>
+            </div>
+          <?php endif ?>
+        </div>
+        <?php foreach ($latestRv as $r): ?>
+          <div class="mb-3 pb-3 border-bottom">
+            <div class="d-flex justify-content-between align-items-center gap-2">
+              <span class="fw-semibold small"><?= e(mask_name($r['customer'])) ?></span><?= stars($r['rating']) ?>
+            </div>
+            <div class="page-sub"><a href="track.php?ref=<?= urlencode($r['ref']) ?>"><?= e($r['ref']) ?></a> &middot; <?= e(date('M j, Y', strtotime($r['created_at']))) ?></div>
+            <?php if ($r['comment']): ?><div class="small mt-1">&ldquo;<?= e($r['comment']) ?>&rdquo;</div><?php endif ?>
+          </div>
+        <?php endforeach;
+        if (!$latestRv) echo '<div class="text-muted small">No reviews yet. Customers can rate an order once it is claimed or delivered.</div>'; ?>
       </div>
     </div>
   </div>

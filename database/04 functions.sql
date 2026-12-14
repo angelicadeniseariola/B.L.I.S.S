@@ -1,47 +1,12 @@
--- =====================================================================
--- 04_functions.sql   VIEWS + FUNCTIONS (data retrieval)
--- Views are used by the PHP pages (dashboard, reports).
--- Functions (fn_...) are SECURITY DEFINER so the roles in 07 can read data
--- without direct table access. They only read the website tables (public),
--- never the 1M rows in schema "bulk".
--- =====================================================================
+CREATE OR REPLACE VIEW v_order_detail AS
+SELECT o.*, c.name AS customer, c.phone, s.name AS service, s.unit,
+       (SELECT p.method FROM payments p WHERE p.order_id = o.id ORDER BY p.paid_at DESC LIMIT 1) AS paid_via,
+       (SELECT n.message    FROM customer_notifications n WHERE n.order_id = o.id ORDER BY n.id DESC LIMIT 1) AS last_msg,
+       (SELECT n.created_at FROM customer_notifications n WHERE n.order_id = o.id ORDER BY n.id DESC LIMIT 1) AS last_at
+  FROM orders o
+  JOIN customers c ON c.id = o.customer_id
+  JOIN services  s ON s.id = o.service_id;
 
--- ---------------------------- VIEWS ----------------------------------
-
-CREATE OR REPLACE VIEW v_low_stock AS
-SELECT id, name, unit, stock, reorder_level
-  FROM inventory
- WHERE stock <= reorder_level;
-
-CREATE OR REPLACE VIEW v_unpaid_orders AS
-SELECT o.id, o.ref, c.name AS customer, c.phone, o.status,
-       o.total, o.paid, o.total - o.paid AS balance, o.created_at
-  FROM orders o JOIN customers c ON c.id = o.customer_id
- WHERE o.paid < o.total;
-
--- ready orders waiting to be claimed; flagged = waiting 3 days or more
-CREATE OR REPLACE VIEW v_unclaimed_orders AS
-SELECT o.id, o.ref, c.name AS customer, c.phone, o.total - o.paid AS balance,
-       (CURRENT_DATE - COALESCE(o.ready_at, o.created_at)::date)       AS days_waiting,
-       (CURRENT_DATE - COALESCE(o.ready_at, o.created_at)::date) >= 3  AS flagged
-  FROM orders o JOIN customers c ON c.id = o.customer_id
- WHERE o.status = 'Ready for Pickup';
-
-CREATE OR REPLACE VIEW v_daily_sales AS
-SELECT paid_at::date AS sale_date, COUNT(*) AS payments, SUM(amount) AS collected
-  FROM payments GROUP BY paid_at::date;
-
-CREATE OR REPLACE VIEW v_weekly_sales AS
-SELECT date_trunc('week', paid_at)::date AS week_start, COUNT(*) AS payments, SUM(amount) AS collected
-  FROM payments GROUP BY 1;
-
-CREATE OR REPLACE VIEW v_monthly_sales AS
-SELECT date_trunc('month', paid_at)::date AS month_start, COUNT(*) AS payments, SUM(amount) AS collected
-  FROM payments GROUP BY 1;
-
--- --------------------------- FUNCTIONS -------------------------------
-
--- login lookups
 CREATE OR REPLACE FUNCTION fn_get_user(p_email TEXT)
 RETURNS SETOF users
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
@@ -56,7 +21,6 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
    WHERE lower(a.email) = lower(TRIM(p_email));
 $$;
 
--- customers
 CREATE OR REPLACE FUNCTION fn_list_customers(
   p_search TEXT DEFAULT NULL, p_limit INT DEFAULT 50, p_offset INT DEFAULT 0)
 RETURNS TABLE (id INT, name VARCHAR, phone VARCHAR, address VARCHAR, created_at TIMESTAMP, order_count BIGINT)
@@ -76,63 +40,10 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   SELECT * FROM customers WHERE id = p_id;
 $$;
 
--- services
 CREATE OR REPLACE FUNCTION fn_list_services()
 RETURNS SETOF services
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   SELECT * FROM services ORDER BY category, name;
-$$;
-
--- orders: search / filter / paging
-CREATE OR REPLACE FUNCTION fn_search_orders(
-  p_search TEXT DEFAULT NULL, p_status TEXT DEFAULT NULL,
-  p_limit INT DEFAULT 50, p_offset INT DEFAULT 0)
-RETURNS TABLE (id INT, ref VARCHAR, customer_id INT, customer_name VARCHAR, phone VARCHAR,
-               service_name VARCHAR, qty NUMERIC, total NUMERIC, paid NUMERIC, balance NUMERIC,
-               status VARCHAR, fulfillment VARCHAR, created_at TIMESTAMP, ready_at TIMESTAMP, claimed_at TIMESTAMP)
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
-  SELECT o.id, o.ref, o.customer_id, c.name, c.phone, s.name, o.qty, o.total, o.paid,
-         o.total - o.paid, o.status, o.fulfillment, o.created_at, o.ready_at, o.claimed_at
-    FROM orders o
-    JOIN customers c ON c.id = o.customer_id
-    JOIN services  s ON s.id = o.service_id
-   WHERE (p_status IS NULL OR p_status = '' OR o.status = p_status)
-     AND (p_search IS NULL OR p_search = ''
-          OR o.ref ILIKE '%' || p_search || '%'
-          OR c.name ILIKE '%' || p_search || '%'
-          OR c.phone ILIKE '%' || p_search || '%')
-   ORDER BY o.id DESC
-   LIMIT p_limit OFFSET p_offset;
-$$;
-
-CREATE OR REPLACE FUNCTION fn_get_order(p_id INT)
-RETURNS SETOF orders
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
-  SELECT * FROM orders WHERE id = p_id;
-$$;
-
-CREATE OR REPLACE FUNCTION fn_customer_orders(p_customer INT)
-RETURNS TABLE (id INT, ref VARCHAR, service_name VARCHAR, qty NUMERIC, total NUMERIC, paid NUMERIC,
-               status VARCHAR, created_at TIMESTAMP)
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
-  SELECT o.id, o.ref, s.name, o.qty, o.total, o.paid, o.status, o.created_at
-    FROM orders o JOIN services s ON s.id = o.service_id
-   WHERE o.customer_id = p_customer
-   ORDER BY o.id DESC;
-$$;
-
--- track page (by reference number)
-CREATE OR REPLACE FUNCTION fn_track_order(p_ref TEXT)
-RETURNS TABLE (ref VARCHAR, customer_name VARCHAR, service_name VARCHAR, qty NUMERIC, total NUMERIC,
-               paid NUMERIC, status VARCHAR, fulfillment VARCHAR, created_at TIMESTAMP,
-               ready_at TIMESTAMP, claimed_at TIMESTAMP)
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
-  SELECT o.ref, c.name, s.name, o.qty, o.total, o.paid, o.status, o.fulfillment,
-         o.created_at, o.ready_at, o.claimed_at
-    FROM orders o
-    JOIN customers c ON c.id = o.customer_id
-    JOIN services  s ON s.id = o.service_id
-   WHERE o.ref = upper(TRIM(p_ref));
 $$;
 
 CREATE OR REPLACE FUNCTION fn_order_history(p_order INT)
@@ -144,7 +55,6 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
    ORDER BY l.changed_at, l.id;
 $$;
 
--- payments of one order
 CREATE OR REPLACE FUNCTION fn_order_payments(p_order INT)
 RETURNS TABLE (id INT, amount NUMERIC, method VARCHAR, kind VARCHAR, note VARCHAR,
                received_by_name VARCHAR, paid_at TIMESTAMP)
@@ -155,18 +65,6 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
    ORDER BY p.paid_at, p.id;
 $$;
 
--- orders that still have a balance
-CREATE OR REPLACE FUNCTION fn_unpaid_orders(p_limit INT DEFAULT 100)
-RETURNS TABLE (id INT, ref VARCHAR, customer_name VARCHAR, total NUMERIC, paid NUMERIC, balance NUMERIC, status VARCHAR)
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
-  SELECT o.id, o.ref, c.name, o.total, o.paid, o.total - o.paid, o.status
-    FROM orders o JOIN customers c ON c.id = o.customer_id
-   WHERE o.paid < o.total
-   ORDER BY o.id DESC
-   LIMIT p_limit;
-$$;
-
--- inventory
 CREATE OR REPLACE FUNCTION fn_list_inventory(p_low_only BOOLEAN DEFAULT FALSE)
 RETURNS SETOF inventory
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
@@ -185,7 +83,6 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
    LIMIT p_limit;
 $$;
 
--- dashboard numbers
 CREATE OR REPLACE FUNCTION fn_dashboard_stats()
 RETURNS TABLE (orders_today BIGINT, pending_orders BIGINT, ready_for_pickup BIGINT,
                revenue_today NUMERIC, unpaid_balance NUMERIC, low_stock_items BIGINT)
@@ -198,7 +95,6 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
          (SELECT COUNT(*) FROM inventory WHERE stock <= reorder_level);
 $$;
 
--- reports
 CREATE OR REPLACE FUNCTION fn_sales_report(p_from DATE, p_to DATE)
 RETURNS TABLE (sale_date DATE, orders_count BIGINT, total_billed NUMERIC, total_paid NUMERIC)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
@@ -223,4 +119,225 @@ CREATE OR REPLACE FUNCTION fn_orders_by_status()
 RETURNS TABLE (status VARCHAR, orders_count BIGINT)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   SELECT o.status, COUNT(*) FROM orders o GROUP BY o.status ORDER BY 2 DESC;
+$$;
+
+-- ---------------- accounts ----------------
+CREATE OR REPLACE FUNCTION fn_user_count()
+RETURNS BIGINT
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT COUNT(*) FROM users;
+$$;
+
+CREATE OR REPLACE FUNCTION fn_list_users()
+RETURNS TABLE (id INT, name VARCHAR, email VARCHAR, role VARCHAR)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT id, name, email, role FROM users ORDER BY id;
+$$;
+
+CREATE OR REPLACE FUNCTION fn_session_ok(p_type TEXT, p_id INT, p_name TEXT)
+RETURNS BOOLEAN
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT CASE WHEN p_type = 'staff' THEN EXISTS (SELECT 1 FROM users WHERE id = p_id AND name = p_name)
+              ELSE EXISTS (SELECT 1 FROM customers WHERE id = p_id AND name = p_name) END;
+$$;
+
+-- ---------------- orders ----------------
+CREATE OR REPLACE FUNCTION fn_get_order(p_id INT)
+RETURNS SETOF v_order_detail
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT * FROM v_order_detail WHERE id = p_id;
+$$;
+
+CREATE OR REPLACE FUNCTION fn_order_by_ref(p_ref TEXT, p_customer INT DEFAULT NULL)
+RETURNS SETOF v_order_detail
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT * FROM v_order_detail
+   WHERE ref = upper(TRIM(p_ref)) AND (p_customer IS NULL OR customer_id = p_customer);
+$$;
+
+CREATE OR REPLACE FUNCTION fn_customer_orders(p_customer INT)
+RETURNS SETOF v_order_detail
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT * FROM v_order_detail WHERE customer_id = p_customer ORDER BY id DESC;
+$$;
+
+CREATE OR REPLACE FUNCTION fn_search_orders(
+  p_search TEXT DEFAULT NULL, p_status TEXT DEFAULT NULL, p_unpaid BOOLEAN DEFAULT FALSE,
+  p_limit INT DEFAULT 25, p_offset INT DEFAULT 0)
+RETURNS SETOF v_order_detail
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_q     TEXT := NULLIF(TRIM(p_search), '');
+  v_where TEXT := 'TRUE';
+  v_ref   TEXT;
+  v_ids   INT[];
+BEGIN
+  IF v_q IS NOT NULL THEN
+    IF v_q ~* '^(BLS-?)?[0-9]{1,9}$' THEN
+      v_ref := regexp_replace(v_q, '[^0-9]', '', 'g');
+      v_ref := 'BLS-' || CASE WHEN length(v_ref) < 4 THEN LPAD(v_ref, 4, '0') ELSE v_ref END;
+    END IF;
+
+    IF v_ref IS NULL OR v_q ~ '^[0-9]{4,}$' THEN
+      SELECT COALESCE(array_agg(c.id), '{}') INTO v_ids
+        FROM customers c WHERE c.name ILIKE '%' || v_q || '%' OR c.phone ILIKE '%' || v_q || '%';
+    END IF;
+    v_where := v_where || CASE
+      WHEN v_ref IS NOT NULL AND v_ids IS NOT NULL THEN ' AND (ref = $1 OR customer_id = ANY($2))'
+      WHEN v_ref IS NOT NULL                       THEN ' AND ref = $1'
+      ELSE ' AND customer_id = ANY($2)' END;
+  END IF;
+  IF NULLIF(p_status, '') IS NOT NULL THEN v_where := v_where || ' AND status = $3'; END IF;
+  IF p_unpaid THEN v_where := v_where || ' AND paid < total'; END IF;
+
+  RETURN QUERY EXECUTE 'SELECT * FROM v_order_detail WHERE ' || v_where || ' ORDER BY id DESC LIMIT $4 OFFSET $5'
+    USING v_ref, v_ids, p_status, p_limit, p_offset;
+END
+$$;
+
+CREATE OR REPLACE FUNCTION fn_open_orders(p_limit INT DEFAULT 100)
+RETURNS SETOF v_order_detail
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT * FROM v_order_detail WHERE status <> 'Claimed' ORDER BY id DESC LIMIT p_limit;
+$$;
+
+CREATE OR REPLACE FUNCTION fn_unpaid_total()
+RETURNS NUMERIC
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT COALESCE(SUM(total - paid), 0) FROM orders WHERE paid < total;
+$$;
+
+CREATE OR REPLACE FUNCTION fn_unpaid_orders(p_limit INT DEFAULT NULL)
+RETURNS TABLE (id INT, ref VARCHAR, customer VARCHAR, phone VARCHAR, status VARCHAR, total NUMERIC, paid NUMERIC, balance NUMERIC)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT o.id, o.ref, c.name, c.phone, o.status, o.total, o.paid, o.total - o.paid
+    FROM orders o JOIN customers c ON c.id = o.customer_id
+   WHERE o.paid < o.total
+   ORDER BY o.id DESC
+   LIMIT p_limit;
+$$;
+
+CREATE OR REPLACE FUNCTION fn_unclaimed_orders()
+RETURNS TABLE (id INT, ref VARCHAR, customer VARCHAR, phone VARCHAR, balance NUMERIC, days_waiting INT, flagged BOOLEAN)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT o.id, o.ref, c.name, c.phone, o.total - o.paid,
+         CURRENT_DATE - COALESCE(o.ready_at, o.created_at)::date,
+         CURRENT_DATE - COALESCE(o.ready_at, o.created_at)::date >= 3
+    FROM orders o JOIN customers c ON c.id = o.customer_id
+   WHERE o.status = 'Ready for Pickup'
+   ORDER BY 6 DESC, o.id;
+$$;
+
+-- ---------------- customers ----------------
+CREATE OR REPLACE FUNCTION fn_find_customers(p_q TEXT, p_limit INT DEFAULT 10)
+RETURNS SETOF VARCHAR
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT DISTINCT name FROM customers
+   WHERE length(TRIM(p_q)) >= 2 AND name ILIKE '%' || TRIM(p_q) || '%'
+   ORDER BY name LIMIT p_limit;
+$$;
+
+CREATE OR REPLACE FUNCTION fn_customer_by_name(p_name TEXT)
+RETURNS SETOF customers
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT * FROM customers WHERE lower(name) = lower(TRIM(p_name)) ORDER BY id LIMIT 1;
+$$;
+
+CREATE OR REPLACE FUNCTION fn_customer_monthly(p_customer INT)
+RETURNS TABLE (ym TEXT, n BIGINT, amt NUMERIC)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT to_char(created_at, 'YYYY-MM'), COUNT(*), COALESCE(SUM(total), 0)
+    FROM orders
+   WHERE customer_id = p_customer AND created_at >= date_trunc('month', CURRENT_DATE) - INTERVAL '5 months'
+   GROUP BY 1;
+$$;
+
+CREATE OR REPLACE FUNCTION fn_customer_reviews(p_customer INT)
+RETURNS TABLE (order_id INT, rating SMALLINT, comment VARCHAR)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT order_id, rating, comment FROM customer_reviews WHERE customer_id = p_customer;
+$$;
+
+CREATE OR REPLACE FUNCTION fn_customer_notifications(p_customer INT, p_limit INT DEFAULT 8)
+RETURNS TABLE (id INT, message TEXT, is_read BOOLEAN, created_at TIMESTAMP, ref VARCHAR)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT n.id, n.message, n.is_read, n.created_at, o.ref
+    FROM customer_notifications n LEFT JOIN orders o ON o.id = n.order_id
+   WHERE n.customer_id = p_customer ORDER BY n.id DESC LIMIT p_limit;
+$$;
+
+CREATE OR REPLACE FUNCTION fn_unread_count(p_customer INT)
+RETURNS BIGINT
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT COUNT(*) FROM customer_notifications WHERE customer_id = p_customer AND NOT is_read;
+$$;
+
+CREATE OR REPLACE FUNCTION fn_order_notifications(p_order INT, p_customer INT)
+RETURNS TABLE (message TEXT, created_at TIMESTAMP)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT message, created_at FROM customer_notifications
+   WHERE order_id = p_order AND customer_id = p_customer ORDER BY id DESC;
+$$;
+
+-- ---------------- reviews, stock, sales ----------------
+CREATE OR REPLACE FUNCTION fn_review_summary()
+RETURNS TABLE (avg_rating NUMERIC, n BIGINT)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT COALESCE(ROUND(AVG(rating), 1), 0), COUNT(*) FROM customer_reviews;
+$$;
+
+CREATE OR REPLACE FUNCTION fn_latest_reviews(p_limit INT DEFAULT 4)
+RETURNS TABLE (rating SMALLINT, comment VARCHAR, created_at TIMESTAMP, customer VARCHAR, ref VARCHAR)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT r.rating, r.comment, r.created_at, c.name, o.ref
+    FROM customer_reviews r JOIN orders o ON o.id = r.order_id JOIN customers c ON c.id = o.customer_id
+   ORDER BY r.created_at DESC LIMIT p_limit;
+$$;
+
+CREATE OR REPLACE FUNCTION fn_recent_movements(p_limit INT DEFAULT 10)
+RETURNS TABLE (qty_change NUMERIC, reason VARCHAR, created_at TIMESTAMP, name VARCHAR, unit VARCHAR, staff VARCHAR)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT m.qty_change, m.reason, m.created_at, i.name, i.unit, u.name
+    FROM stock_movements m JOIN inventory i ON i.id = m.item_id LEFT JOIN users u ON u.id = m.created_by
+   ORDER BY m.id DESC LIMIT p_limit;
+$$;
+
+CREATE OR REPLACE FUNCTION fn_sales_summary()
+RETURNS TABLE (today NUMERIC, week NUMERIC, month NUMERIC)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT (SELECT COALESCE(SUM(amount), 0) FROM payments WHERE paid_at >= CURRENT_DATE),
+         (SELECT COALESCE(SUM(amount), 0) FROM payments WHERE paid_at >= date_trunc('week', CURRENT_DATE)),
+         (SELECT COALESCE(SUM(amount), 0) FROM payments WHERE paid_at >= date_trunc('month', CURRENT_DATE));
+$$;
+
+CREATE OR REPLACE FUNCTION fn_sales_by_method(p_from DATE, p_to DATE)
+RETURNS TABLE (method VARCHAR, n BIGINT, total NUMERIC)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT method, COUNT(*), SUM(amount) FROM payments
+   WHERE paid_at >= p_from AND paid_at < p_to + 1
+   GROUP BY method ORDER BY 3 DESC;
+$$;
+
+CREATE OR REPLACE FUNCTION fn_daily_sales()
+RETURNS TABLE (sale_date DATE, payments BIGINT, collected NUMERIC)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT date_trunc('day', paid_at)::date, COUNT(*), SUM(amount)
+    FROM payments WHERE paid_at >= date_trunc('day', CURRENT_DATE) - INTERVAL '29 days'
+   GROUP BY 1 ORDER BY 1 DESC;
+$$;
+
+CREATE OR REPLACE FUNCTION fn_weekly_sales()
+RETURNS TABLE (week_start DATE, payments BIGINT, collected NUMERIC)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT date_trunc('week', paid_at)::date, COUNT(*), SUM(amount)
+    FROM payments WHERE paid_at >= date_trunc('week', CURRENT_DATE) - INTERVAL '11 weeks'
+   GROUP BY 1 ORDER BY 1 DESC;
+$$;
+
+CREATE OR REPLACE FUNCTION fn_monthly_sales()
+RETURNS TABLE (month_start DATE, payments BIGINT, collected NUMERIC)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT date_trunc('month', paid_at)::date, COUNT(*), SUM(amount)
+    FROM payments WHERE paid_at >= date_trunc('month', CURRENT_DATE) - INTERVAL '11 months'
+   GROUP BY 1 ORDER BY 1 DESC;
 $$;

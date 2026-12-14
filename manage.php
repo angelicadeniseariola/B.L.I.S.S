@@ -4,7 +4,6 @@ need();
 $isAdmin = ($_SESSION['u']['role'] ?? '') === 'admin';
 $uid     = (int)$_SESSION['u']['id'];
 
-/* ================================================================ POST */
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   $sec = $_POST['sec'] ?? 'customers';
   $a   = $_POST['a'] ?? '';
@@ -12,7 +11,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   $p   = fn($k) => trim($_POST[$k] ?? '');
 
   try {
-    /* ---------- CUSTOMERS ---------- */
     if ($sec === 'customers') {
       if ($a === 'save') {
         $id ? q('CALL sp_update_customer(?::int, ?::varchar, ?::varchar, ?::varchar)', [$id, $p('name'), $p('phone'), $p('address')])
@@ -24,7 +22,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         flash('ok', 'Customer deleted.');
       }
 
-    /* ---------- SERVICES (admin only) ---------- */
     } elseif ($sec === 'services') {
       need('admin');
       if ($a === 'save') {
@@ -38,7 +35,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         flash('ok', 'Service deleted.');
       }
 
-    /* ---------- INVENTORY ---------- */
     } elseif ($sec === 'inventory') {
       if ($a === 'save') {
         $unit = $p('unit') ?: 'pc';
@@ -52,7 +48,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($qty <= 0 || !in_array($reason, ['restock', 'used', 'adjustment'], true)) {
           $_SESSION['err'] = 'Enter a quantity greater than zero.';
         } else {
-          $change = $reason === 'restock' ? $qty : -$qty;   // used / adjustment = bawas
+          $change = $reason === 'restock' ? $qty : -$qty;   
           q('CALL sp_adjust_stock(?::int, ?::numeric, ?::varchar, ?::int)', [$id, $change, $reason, $uid]);
           flash('ok', 'Stock updated.');
         }
@@ -63,13 +59,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       }
     }
   } catch (PDOException $x) {
-    $_SESSION['err'] = pg_msg($x, 'Could not save.');   // text ng RAISE EXCEPTION galing sa procedure
+    $_SESSION['err'] = pg_msg($x, 'Could not save.');   
   }
   header('Location: manage.php#' . ($sec === 'services' || $sec === 'inventory' ? $sec : 'customers'));
   exit;
 }
 
-/* ================================================================ GET */
 $s     = trim($_GET['s'] ?? '');
 $pg    = max(1, (int)($_GET['p'] ?? 1));
 $lim   = 25;
@@ -80,9 +75,7 @@ $custs = array_slice($custs, 0, $lim);
 $svcs  = $isAdmin ? q('SELECT * FROM fn_list_services()')->fetchAll() : [];
 
 $items = q('SELECT * FROM fn_list_inventory()')->fetchAll();
-$moves = q('SELECT m.*, i.name, i.unit, u.name staff FROM stock_movements m
-              JOIN inventory i ON i.id = m.item_id LEFT JOIN users u ON u.id = m.created_by
-             ORDER BY m.created_at DESC, m.id DESC LIMIT 10')->fetchAll();
+$moves = q('SELECT * FROM fn_recent_movements(10)')->fetchAll();
 
 $title = 'Manage';
 include 'includes/header.php';
@@ -107,7 +100,6 @@ include 'includes/header.php';
 
 <div class="tab-content">
 
-  <!-- ============================================================ CUSTOMERS -->
   <div class="tab-pane fade show active" id="customers" role="tabpanel">
     <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
       <div class="page-sub">Directory of regular walk-in and delivery customers.</div>
@@ -162,7 +154,6 @@ include 'includes/header.php';
     </div>
   </div>
 
-  <!-- ============================================================ SERVICES -->
   <?php if ($isAdmin): ?>
     <div class="tab-pane fade" id="services" role="tabpanel">
       <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
@@ -198,7 +189,6 @@ include 'includes/header.php';
     </div>
   <?php endif ?>
 
-  <!-- ============================================================ INVENTORY -->
   <div class="tab-pane fade" id="inventory" role="tabpanel">
     <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
       <div class="page-sub">Detergent, softener and other supplies. Items at or below the reorder level are flagged.</div>
@@ -257,9 +247,7 @@ include 'includes/header.php';
   </div>
 </div>
 
-<!-- ================================================================ MODALS -->
 
-<!-- customer -->
 <div class="modal fade" id="mc" data-label="customer" tabindex="-1">
   <div class="modal-dialog modal-dialog-centered">
     <form method="post" class="modal-content">
@@ -267,16 +255,15 @@ include 'includes/header.php';
       <div class="modal-header"><h2 class="modal-title h5"></h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
       <div class="modal-body">
         <input type="hidden" name="sec" value="customers"><input type="hidden" name="a" value="save"><input type="hidden" name="id" value="0">
-        <label class="form-label">Full name</label><input name="name" class="form-control mb-3" required>
-        <label class="form-label">Phone</label><input name="phone" class="form-control mb-3">
-        <label class="form-label">Address</label><input name="address" class="form-control">
+        <label class="form-label">Full name</label><input name="name" class="form-control mb-3" maxlength="100" required>
+        <label class="form-label">Phone</label><input name="phone" class="form-control mb-3" maxlength="20" pattern="[0-9 +\(\)\-]{7,20}" title="7 to 20 digits">
+        <label class="form-label">Address</label><input name="address" class="form-control" maxlength="200">
       </div>
       <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary">Save customer</button></div>
     </form>
   </div>
 </div>
 
-<!-- service -->
 <?php if ($isAdmin): ?>
   <div class="modal fade" id="ms" data-label="service" tabindex="-1">
     <div class="modal-dialog modal-dialog-centered">
@@ -301,7 +288,6 @@ include 'includes/header.php';
   </div>
 <?php endif ?>
 
-<!-- inventory item -->
 <div class="modal fade" id="mi" data-label="item" tabindex="-1">
   <div class="modal-dialog modal-dialog-centered">
     <form method="post" class="modal-content">
@@ -322,7 +308,6 @@ include 'includes/header.php';
   </div>
 </div>
 
-<!-- stock in / out -->
 <div class="modal fade" id="adj" tabindex="-1">
   <div class="modal-dialog modal-dialog-centered">
     <form method="post" class="modal-content">
@@ -344,7 +329,6 @@ include 'includes/header.php';
 </div>
 
 <script>
-  // stock modal
   document.getElementById('adj').addEventListener('show.bs.modal', function(ev) {
     var b = ev.relatedTarget;
     document.getElementById('adjId').value = b.dataset.item;
@@ -364,7 +348,6 @@ include 'includes/header.php';
   });
 </script>
 <script>
-  // nav links like manage.php#inventory switch the tab
   window.addEventListener('hashchange', function() {
     var h = location.hash.replace('#', '');
     var b = h && document.querySelector('[data-bs-target="#' + h + '"][data-bs-toggle="pill"]');

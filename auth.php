@@ -1,8 +1,4 @@
 <?php
-// auth.php  =  login.php + signup.php + logout.php
-//   auth.php              -> log in (staff or customer)
-//   auth.php?mode=signup  -> customer sign up
-//   auth.php?a=logout     -> log out
 require 'config/db.php';
 
 if (($_GET['a'] ?? '') === 'logout') {
@@ -12,18 +8,17 @@ if (($_GET['a'] ?? '') === 'logout') {
     setcookie(session_name(), '', time() - 42000, $c['path'], $c['domain'], $c['secure'], $c['httponly']);
   }
   session_destroy();
-  header('Location: auth.php');
+  header('Location: index.php');
   exit;
 }
 
-// already logged in -> go to the right page
 if (!empty($_SESSION['u'])) { header('Location: dashboard.php'); exit; }
 if (!empty($_SESSION['c'])) { header('Location: account.php'); exit; }
 
 $mode = ($_GET['mode'] ?? '') === 'signup' ? 'signup' : 'login';
 $err  = '';
 $su   = in_array($_POST['as'] ?? '', ['customer', 'staff', 'admin'], true) ? $_POST['as'] : 'customer';
-$as   = ($_POST['as'] ?? $_GET['as'] ?? '') === 'staff' ? 'staff' : 'customer';   // login as: customer or staff/admin
+$as   = ($_POST['as'] ?? $_GET['as'] ?? '') === 'staff' ? 'staff' : 'customer';   
 $f    = ['name' => '', 'phone' => '', 'address' => '', 'email' => ''];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -33,19 +28,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $email = trim($_POST['email'] ?? '');
     $pass  = $_POST['password'] ?? '';
 
-    // staff / admin first, then customer account
-    // only look in the table that matches the chosen login type
     $staff = $as === 'staff'    ? q('SELECT * FROM fn_get_user(?)', [$email])->fetch() : null;
     $cust  = $as === 'customer' ? q('SELECT * FROM fn_get_customer_account(?)', [$email])->fetch() : null;
     $row   = $staff ?: $cust;
-    $hash  = $row['password'] ?? password_hash('dummy-password', PASSWORD_DEFAULT);   // same response time even if no user
+    $hash  = $row['password'] ?? password_hash('dummy-password', PASSWORD_DEFAULT);   
 
     if ($row && password_verify($pass, $hash)) {
       if (password_needs_rehash($row['password'], PASSWORD_DEFAULT)) {
         $new = password_hash($pass, PASSWORD_DEFAULT);
         q('CALL sp_update_password(?::varchar, ?::varchar, ?::varchar)', [$staff ? 'staff' : 'customer', $email, $new]);
       }
-      session_regenerate_id(true);   // iwas session fixation
+      session_regenerate_id(true);   
       if ($staff) {
         $_SESSION['u'] = ['id' => $staff['id'], 'name' => $staff['name'], 'role' => $staff['role']];
         header('Location: dashboard.php');
@@ -62,7 +55,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     foreach ($f as $k => $_) $f[$k] = trim($_POST[$k] ?? '');
     $pw  = $_POST['password'] ?? '';
     $pw2 = $_POST['password2'] ?? '';
-    $su  = in_array($_POST['as'] ?? '', ['customer', 'staff', 'admin'], true) ? $_POST['as'] : 'customer';   // sign up as
+    $su  = in_array($_POST['as'] ?? '', ['customer', 'staff', 'admin'], true) ? $_POST['as'] : 'customer';   
 
     if ($f['name'] === '' || !filter_var($f['email'], FILTER_VALIDATE_EMAIL)) {
       $err = 'Enter your full name and a valid email address.';
@@ -74,20 +67,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       $err = 'Passwords do not match.';
     } elseif ($su === 'customer') {
       try {
-        // one procedure saves the customer + the account together (rolls back if one fails)
         q('CALL sp_register_customer_account(?::varchar, ?::varchar, ?::varchar, ?::varchar, ?::varchar, NULL::int)',
           [$f['name'], $f['phone'], $f['address'], $f['email'], password_hash($pw, PASSWORD_DEFAULT)]);
         flash('ok', 'Customer account created. You can log in now.');
-        header('Location: auth.php');   // back to the login page (not auto-logged in)
+        header('Location: auth.php');  
         exit;
       } catch (PDOException $x) {
         $err = pg_msg($x, 'Could not create your account. Please try again.');
       }
     } else {
-      // staff / admin: needs the staff access code (the very first account ever is the owner and needs none)
-      $first = (int)q('SELECT COUNT(*) FROM users')->fetchColumn() === 0;
-      if (!$first && !hash_equals((string)STAFF_CODE, trim($_POST['code'] ?? ''))) {
-        $err = 'Wrong staff access code. Ask the owner for it.';
+      $first = (int)q('SELECT fn_user_count()')->fetchColumn() === 0;
+    if (!$first && (STAFF_CODE === '' || !hash_equals((string)STAFF_CODE, trim($_POST['code'] ?? '')))) {
+          $err = 'Wrong staff access code. Ask the owner for it.';
       } else {
         try {
           q('CALL sp_register_user(?::varchar, ?::varchar, ?::varchar, ?::varchar)',
@@ -158,7 +149,7 @@ unset($_SESSION['flash']);
       <div class="col-sm-6 cust-only">
         <label class="form-label" for="ph">Mobile number</label>
         <div class="input-ic"><i class="bi bi-telephone"></i>
-          <input id="ph" name="phone" class="form-control" maxlength="20" value="<?= e($f['phone']) ?>" placeholder="0917 000 0000" autocomplete="tel" required>
+          <input id="ph" name="phone" class="form-control" maxlength="20" pattern="[0-9 +\(\)\-]{7,20}" title="7 to 20 digits, e.g. 0917 000 0000" value="<?= e($f['phone']) ?>" placeholder="0917 000 0000" autocomplete="tel" required>
         </div>
       </div>
       <div class="col-sm-6 email-col">
@@ -210,6 +201,9 @@ unset($_SESSION['flash']);
     }
     document.querySelectorAll('.su-radio').forEach(function(r) { r.addEventListener('change', upd); });
     upd();
+    var p1 = document.getElementById('pw'), p2 = document.getElementById('pw2');
+    function match() { p2.setCustomValidity(p2.value && p1.value !== p2.value ? 'Passwords do not match.' : ''); }
+    p1.addEventListener('input', match); p2.addEventListener('input', match);
   })();
 </script>
 <?php endif ?>
@@ -223,6 +217,8 @@ unset($_SESSION['flash']);
     <a href="index.php">Home</a>
   <?php else: ?>
     Already have an account? <a href="auth.php">Log in</a>
+    <span class="sep">|</span>
+    <a href="index.php">Home</a>
   <?php endif ?>
 </div>
 <?php include 'includes/auth_close.php'; ?>
