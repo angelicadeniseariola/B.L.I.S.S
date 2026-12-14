@@ -17,8 +17,8 @@ if (!empty($_SESSION['c'])) { header('Location: account.php'); exit; }
 
 $mode = ($_GET['mode'] ?? '') === 'signup' ? 'signup' : 'login';
 $err  = '';
-$su   = in_array($_POST['as'] ?? '', ['customer', 'staff', 'admin'], true) ? $_POST['as'] : 'customer';
-$as   = ($_POST['as'] ?? $_GET['as'] ?? '') === 'staff' ? 'staff' : 'customer';   
+$su   = in_array($_POST['as'] ?? '', ['customer', 'staff'], true) ? $_POST['as'] : 'customer';
+$as   = ($_POST['as'] ?? $_GET['as'] ?? '') === 'staff' ? 'staff' : 'customer';
 $f    = ['name' => '', 'phone' => '', 'address' => '', 'email' => ''];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -31,14 +31,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $staff = $as === 'staff'    ? q('SELECT * FROM fn_get_user(?)', [$email])->fetch() : null;
     $cust  = $as === 'customer' ? q('SELECT * FROM fn_get_customer_account(?)', [$email])->fetch() : null;
     $row   = $staff ?: $cust;
-    $hash  = $row['password'] ?? password_hash('dummy-password', PASSWORD_DEFAULT);   
+    $hash  = $row['password'] ?? password_hash('dummy-password', PASSWORD_DEFAULT);
 
     if ($row && password_verify($pass, $hash)) {
       if (password_needs_rehash($row['password'], PASSWORD_DEFAULT)) {
         $new = password_hash($pass, PASSWORD_DEFAULT);
         q('CALL sp_update_password(?::varchar, ?::varchar, ?::varchar)', [$staff ? 'staff' : 'customer', $email, $new]);
       }
-      session_regenerate_id(true);   
+      session_regenerate_id(true);
       if ($staff) {
         $_SESSION['u'] = ['id' => $staff['id'], 'name' => $staff['name'], 'role' => $staff['role']];
         header('Location: dashboard.php');
@@ -55,7 +55,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     foreach ($f as $k => $_) $f[$k] = trim($_POST[$k] ?? '');
     $pw  = $_POST['password'] ?? '';
     $pw2 = $_POST['password2'] ?? '';
-    $su  = in_array($_POST['as'] ?? '', ['customer', 'staff', 'admin'], true) ? $_POST['as'] : 'customer';   
 
     if ($f['name'] === '' || !filter_var($f['email'], FILTER_VALIDATE_EMAIL)) {
       $err = 'Enter your full name and a valid email address.';
@@ -70,20 +69,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         q('CALL sp_register_customer_account(?::varchar, ?::varchar, ?::varchar, ?::varchar, ?::varchar, NULL::int)',
           [$f['name'], $f['phone'], $f['address'], $f['email'], password_hash($pw, PASSWORD_DEFAULT)]);
         flash('ok', 'Customer account created. You can log in now.');
-        header('Location: auth.php');  
+        header('Location: auth.php');
         exit;
       } catch (PDOException $x) {
         $err = pg_msg($x, 'Could not create your account. Please try again.');
       }
     } else {
       $first = (int)q('SELECT fn_user_count()')->fetchColumn() === 0;
-    if (!$first && (STAFF_CODE === '' || !hash_equals((string)STAFF_CODE, trim($_POST['code'] ?? '')))) {
-          $err = 'Wrong staff access code. Ask the owner for it.';
+      if (!$first && (STAFF_CODE === '' || !hash_equals((string)STAFF_CODE, trim($_POST['code'] ?? '')))) {
+        $err = 'Wrong staff access code. Ask the owner for it.';
       } else {
         try {
           q('CALL sp_register_user(?::varchar, ?::varchar, ?::varchar, ?::varchar)',
-            [$f['name'], $f['email'], password_hash($pw, PASSWORD_DEFAULT), $first ? 'admin' : $su]);
-          flash('ok', ($first ? 'Owner / admin' : ucfirst($su)) . ' account created. Log in as Staff / Admin.');
+            [$f['name'], $f['email'], password_hash($pw, PASSWORD_DEFAULT), $first ? 'admin' : 'staff']);
+          flash('ok', ($first ? 'Owner / admin' : 'Staff') . ' account created. Log in as Staff / Admin.');
           header('Location: auth.php?as=staff');
           exit;
         } catch (PDOException $x) {
@@ -124,16 +123,17 @@ unset($_SESSION['flash']);
     </div>
 
     <label class="form-label" for="pw">Password</label>
-    <div class="input-group mb-4">
+    <div class="input-group mb-2">
       <input id="pw" name="password" type="password" class="form-control" placeholder="Enter your password" autocomplete="current-password" required>
       <button type="button" class="btn btn-outline-secondary pw-toggle" aria-label="Show password" aria-pressed="false"><i class="bi bi-eye"></i></button>
     </div>
+    <div class="text-end mb-3"><a class="small" href="forgot.php?as=<?= e($as) ?>">Forgot password?</a></div>
     <button class="btn btn-auth w-100 fw-bold">Log in</button>
 
   <?php else: ?>
     <div class="form-label">Sign up as</div>
     <div class="d-flex gap-2 mb-3">
-      <?php foreach (['customer' => ['bi-person', 'Customer'], 'staff' => ['bi-person-badge', 'Staff'], 'admin' => ['bi-shield-lock', 'Admin']] as $v => [$ic, $lb]): ?>
+      <?php foreach (['customer' => ['bi-person', 'Customer'], 'staff' => ['bi-person-badge', 'Staff']] as $v => [$ic, $lb]): ?>
         <input type="radio" class="btn-check su-radio" name="as" id="su-<?= $v ?>" value="<?= $v ?>" <?= $su === $v ? 'checked' : '' ?>>
         <label class="btn btn-outline-primary flex-fill" for="su-<?= $v ?>"><i class="bi <?= $ic ?>"></i> <?= $lb ?></label>
       <?php endforeach ?>

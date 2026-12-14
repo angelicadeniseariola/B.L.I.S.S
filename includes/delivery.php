@@ -5,9 +5,9 @@ const DELIVERY_AREAS = [
   'sto_tomas' => ['label' => 'Other barangays in Sto. Tomas', 'fee' => 50],
   'outside'   => ['label' => 'Outside Sto. Tomas',          'fee' => 100],
 ];
-const SAME_DAY_FEE   = 50; 
-const FREE_MIN_LOADS = 2;   
-const KG_PER_LOAD    = 7;   
+const SAME_DAY_FEE   = 50;
+const FREE_MIN_LOADS = 2;
+const KG_PER_LOAD    = 7;
 
 function delivery_loads(float $qty, string $unit): float
 {
@@ -15,8 +15,6 @@ function delivery_loads(float $qty, string $unit): float
   if ($unit === 'kg')   return $qty / KG_PER_LOAD;
   return 0.0;
 }
-
-const PAY_ACCOUNTS = ['GCash' => '', 'QRPh' => ''];
 
 function delivery_fee(string $area, float $qty, string $unit, bool $sameDay = false): float
 {

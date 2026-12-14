@@ -9,6 +9,3 @@ database/set_passwords.sql
 Thumbs.db
 .vscode/
 .idea/
-config/db.local.php
-database/set passwords.sql
-database/set_passwords.sql

@@ -1,6 +1,7 @@
 BEGIN;
 TRUNCATE users, customers, customer_accounts, services, orders, payments, order_status_log,
-         inventory, stock_movements, audit_log, customer_notifications, customer_reviews
+         inventory, stock_movements, audit_log, customer_notifications, customer_reviews,
+         password_resets
          RESTART IDENTITY CASCADE;
 
 INSERT INTO services (name, category, price, unit) VALUES

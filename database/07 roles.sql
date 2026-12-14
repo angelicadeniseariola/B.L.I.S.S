@@ -6,7 +6,7 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN EXECUTE format('CREATE ROLE %I', r); END IF;
     EXECUTE format('ALTER ROLE %I LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE', r);
   END LOOP;
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'bliss_app') THEN ALTER ROLE bliss_app NOLOGIN; END IF;  -- lumang login
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'bliss_app') THEN ALTER ROLE bliss_app NOLOGIN; END IF;  
 END $$;
 
 GRANT USAGE, CREATE ON SCHEMA public TO bliss_owner;
@@ -19,7 +19,7 @@ BEGIN
   END LOOP;
   FOR x IN SELECT p.oid::regprocedure AS sig FROM pg_proc p
             WHERE p.pronamespace = 'public'::regnamespace
-              AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e') LOOP  -- hindi kasama ang pg_trgm
+              AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e') LOOP  
     EXECUTE format('ALTER ROUTINE %s OWNER TO bliss_owner', x.sig);
   END LOOP;
 END $$;
@@ -31,8 +31,9 @@ GRANT EXECUTE ON ALL ROUTINES IN SCHEMA public TO bliss_owner;
 GRANT USAGE ON SCHEMA public TO bliss_guest, bliss_customer, bliss_staff, bliss_admin, bliss_report;
 
 GRANT EXECUTE ON FUNCTION fn_list_services(), fn_order_by_ref(TEXT, INT), fn_get_user(TEXT),
-  fn_get_customer_account(TEXT), fn_user_count() TO bliss_guest;
-GRANT EXECUTE ON PROCEDURE sp_register_user, sp_register_customer_account, sp_update_password TO bliss_guest;
+  fn_get_customer_account(TEXT), fn_user_count(), fn_password_reset_valid(VARCHAR) TO bliss_guest;
+GRANT EXECUTE ON PROCEDURE sp_register_user, sp_register_customer_account, sp_update_password,
+  sp_create_password_reset, sp_reset_password TO bliss_guest;
 
 GRANT EXECUTE ON FUNCTION fn_session_ok, fn_list_services(), fn_get_order(INT), fn_order_by_ref(TEXT, INT),
   fn_customer_orders(INT), fn_customer_monthly, fn_customer_reviews, fn_customer_notifications,
