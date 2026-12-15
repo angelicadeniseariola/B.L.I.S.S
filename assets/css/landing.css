@@ -50,3 +50,25 @@ html { scroll-behavior: smooth; scroll-padding-top: 72px }
 /* footer */
 .land-foot { background: var(--navy); color: #a9c4d8; font-size: .82rem; padding: 2rem 0 }
 .land-foot a { color: #dcecf7 }
+
+/* ---------- mobile ---------- */
+@media (max-width: 767.98px) {
+  html { scroll-padding-top: 64px }
+  .land-section { padding: 3rem 0 }
+  .section-head { margin-bottom: 1.5rem }
+  .price-table td { padding: .65rem .85rem; font-size: .85rem }
+  .map-card, .map-card iframe { min-height: 280px }
+  .cta-band { padding: 1.5rem }
+}
+
+@media (max-width: 575.98px) {
+  .pill { font-size: .72rem; line-height: 1.3; border-radius: 14px }
+  .land-hero .hero-img { max-height: 200px }
+  .land-hero .btn-lg, .cta-band .btn-lg { flex: 1 1 100%; font-size: 1rem }
+  .svc-card .card-body { padding: .95rem }
+  .svc-card .sico { width: 44px; height: 44px; font-size: 1.2rem }
+  .svc-card h3 { font-size: .92rem; margin-top: .7rem }
+  .svc-card p { font-size: .78rem }
+  .svc-tag { font-size: .68rem }
+  .land-foot .container { flex-direction: column; align-items: center; text-align: center }
+}

@@ -7,7 +7,7 @@ if (!$o) {
   http_response_code(404);
   exit('Order not found.');
 }
-if ($isCust && (int)$o['customer_id'] !== (int)$_SESSION['c']['customer_id']) {   // sariling order lang
+if ($isCust && (int)$o['customer_id'] !== (int)$_SESSION['c']['customer_id']) {   
   http_response_code(404);
   exit('Order not found.');
 }
@@ -26,7 +26,13 @@ if (defined('PUBLIC_URL') && PUBLIC_URL) {
   }
   $base = $scheme . '://' . $name . $port . $dir;
 }
-$url = $base . '/track.php?ref=' . urlencode($o['ref']);
+
+$code = (string)q('SELECT fn_track_code(?::int)', [(int)$o['id']])->fetchColumn();
+if (!preg_match('/^[a-f0-9]{20}$/', $code)) {
+  http_response_code(500);
+  exit('Tracking code is not available. Please run database/13_track_code.sql.');
+}
+$url = $base . '/track.php?t=' . urlencode($code);
 $bal = $o['total'] - $o['paid'];
 $ful = $o['fulfillment'] ?? 'pickup';
 ?>
@@ -84,7 +90,7 @@ $ful = $o['fulfillment'] ?? 'pickup';
       <div class="page-sub">Claim stub</div>
       <div class="h3 fw-bold mb-3"><?= e($o['ref']) ?></div>
       <div id="qr" class="mb-2" aria-label="QR code to track this order"></div>
-      <div class="page-sub mb-3">Scan to see where your laundry is, or enter the reference number at the Track Order page.</div>
+      <div class="page-sub mb-3">Scan to see where your laundry is. Or open the Track Order page and enter the reference number with the last 4 digits of your mobile number.</div>
       <div class="text-start small">
         <div class="row-kv"><span>Customer</span><strong><?= e($o['customer']) ?></strong></div>
         <div class="row-kv"><span>Service</span><strong><?= e($o['service']) ?></strong></div>

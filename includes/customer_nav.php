@@ -22,6 +22,11 @@ $cLinks = [
   .notif:hover { background: #f3f9fd; color: var(--ink) }
   .notif.unread { background: #eef8f7; border-left: 3px solid var(--aqua); font-weight: 600 }
   .notif time { display: block; color: var(--muted); font-size: .72rem; font-weight: 400; margin-top: .15rem }
+  @media (max-width: 575.98px) {
+    .bell-wrap { position: static }
+    .bell-wrap .notif-menu { position: absolute !important; top: 100% !important; left: .5rem !important; right: .5rem !important; bottom: auto !important; transform: none !important; width: auto !important; margin-top: .35rem !important }
+    .notif-list { max-height: 60vh }
+  }
 </style>
 
 <nav class="navbar navbar-expand-md navbar-dark bliss-nav sticky-top py-0">
@@ -32,7 +37,7 @@ $cLinks = [
     </a>
 
     <div class="d-flex align-items-center gap-1 ms-auto ms-md-0 order-md-last">
-      <div class="dropdown">
+      <div class="dropdown bell-wrap">
         <button id="bellBtn" class="bell-btn" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false" aria-label="Notifications<?= $unread ? ' (' . $unread . ' unread)' : '' ?>">
           <i class="bi bi-bell<?= $unread ? '-fill' : '' ?>"></i>
           <?php if ($unread): ?><span id="bellBadge" class="bell-badge"><?= $unread > 9 ? '9+' : $unread ?></span><?php endif ?>

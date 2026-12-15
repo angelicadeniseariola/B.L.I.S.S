@@ -629,3 +629,15 @@ a {
   background: #fff;
   color: var(--dark)
 }
+
+/* ---------- small phones ---------- */
+@media (max-width: 575.98px) {
+  .form-control, .form-select { font-size: 1rem } /* stops iOS zoom on focus */
+  .card-body { padding: 1rem }
+  .hero.p-4 { padding: 1.25rem !important }
+  .hero-img { max-height: 160px }
+  .table thead th, .table td { padding: .65rem .7rem }
+  .modal-content { border-radius: 16px }
+  .auth-box { margin: 1.5rem auto }
+  .tile .n { font-size: 1.25rem }
+}

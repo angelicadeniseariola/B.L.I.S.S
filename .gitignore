@@ -1,6 +1,6 @@
 # real database credentials
 config/db.local.php
-database/set_passwords.sql
+database/set passwords.sql
 
 # misc
 .env

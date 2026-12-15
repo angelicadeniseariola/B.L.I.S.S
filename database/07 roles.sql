@@ -59,3 +59,13 @@ GRANT EXECUTE ON PROCEDURE sp_register_user, sp_create_service, sp_update_servic
 GRANT EXECUTE ON FUNCTION fn_orders_by_status(), fn_sales_summary(), fn_sales_by_method, fn_sales_by_service,
   fn_sales_report, fn_daily_sales(), fn_weekly_sales(), fn_monthly_sales(), fn_unpaid_orders,
   fn_unclaimed_orders(), fn_dashboard_stats(), fn_list_inventory TO bliss_report;
+
+DO $$
+BEGIN
+  IF to_regprocedure('fn_ref_by_code(varchar)') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION fn_ref_by_code(varchar) TO bliss_guest, bliss_customer, bliss_staff, bliss_admin;
+  END IF;
+  IF to_regprocedure('fn_track_code(int)') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION fn_track_code(int) TO bliss_customer, bliss_staff, bliss_admin;
+  END IF;
+END $$;

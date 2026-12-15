@@ -24,4 +24,4 @@ INSERT INTO inventory (name, unit, stock, reorder_level) VALUES
   ('Laundry tags',       'pc', 300, 100)
 ON CONFLICT (name) DO NOTHING;
 COMMIT;
-ANALYZE;
+ANALYZE;  

@@ -64,13 +64,13 @@ foreach ($services as $s) $groups[$s['category'] ?: 'Laundry'][] = $s;
             <a class="btn btn-accent btn-lg" href="#book"><i class="bi bi-calendar2-check"></i> Book a pick-up</a>
             <a class="btn btn-glass btn-lg" href="#pricing">View prices</a>
           </div>
-          <form class="hero-track" action="track.php" method="get">
-            <label class="small fw-semibold mb-1 d-block" for="heroRef"><i class="bi bi-search"></i> Already have a claim stub? Track your laundry</label>
-            <div class="input-group">
-              <input id="heroRef" name="ref" class="form-control" placeholder="Reference no. (example: BLS-0001)" maxlength="20" required>
-              <button class="btn btn-accent">Check status</button>
+          <div class="hero-track">
+            <div class="fw-semibold mb-1"><i class="bi bi-qr-code-scan"></i> Already have a claim stub?</div>
+            <div class="small">
+              Scan the QR code on your stub with your phone's camera to see where your laundry is.
+              Can't scan? <a class="text-white fw-semibold" href="track.php">Track with your reference number</a>.
             </div>
-          </form>
+          </div>
         </div>
         <div class="col-lg-5">
           <img class="hero-img" alt="Washing machine with laundry and soap bubbles" src="assets/image/hero.png?v=2">
@@ -106,7 +106,7 @@ foreach ($services as $s) $groups[$s['category'] ?: 'Laundry'][] = $s;
         <h2 class="land-h">Our services</h2>
         <p class="land-sub">From everyday loads to bulky bedding and special pieces, every order is handled with the right care.</p>
       </div>
-      <div class="row row-cols-1 row-cols-sm-2 row-cols-lg-4 g-4 justify-content-center">
+      <div class="row row-cols-2 row-cols-lg-4 g-3 g-lg-4 justify-content-center">
         <?php foreach ($services as $i => $s):
           [$ic, $desc] = $INFO[$s['name']] ?? [($s['category'] === 'Dry Cleaning' ? 'bi-gem' : 'bi-basket'), 'Ask our staff about this service.'];
           [$bg, $fg] = $TINT[$i % count($TINT)];
@@ -188,7 +188,7 @@ foreach ($services as $s) $groups[$s['category'] ?: 'Laundry'][] = $s;
           ['Create an account', 'Sign up with your name, mobile number and address. It only takes a minute.'],
           ['Choose your service', 'Pick a service, enter how many loads, kilos or pieces, and choose pick-up or delivery.'],
           ['We take care of it', 'Bring your laundry to the shop, or wait for our rider if you chose delivery.'],
-          ['Track and collect', 'Follow your order with its reference number, then claim it when it is ready.'],
+          ['Track and collect', 'Scan the QR on your claim stub, or log in to follow your order, then claim it when it is ready.'],
         ] as $n => [$h, $p]): ?>
           <div class="col-sm-6 col-lg-3">
             <div class="card h-100">

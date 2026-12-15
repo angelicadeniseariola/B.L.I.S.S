@@ -4,8 +4,38 @@ require_once 'includes/payment.php';
 
 $isStaff = !empty($_SESSION['u']);
 $isCust  = !$isStaff && !empty($_SESSION['c']);
+$isGuest = !$isStaff && !$isCust;
 $cid     = $isCust ? (int)$_SESSION['c']['customer_id'] : 0;
-$ref     = trim((string)($_GET['ref'] ?? ''));
+$ref     = $isGuest ? '' : trim((string)($_GET['ref'] ?? ''));   
+$code    = trim((string)($_GET['t'] ?? ''));                     
+
+const GUEST_NOT_FOUND = 'We could not find an order with those details. Please check and try again.';
+const GUEST_TOO_MANY  = 'Too many attempts. Please wait a few minutes and try again.';
+
+function rate_hit(string $bucket, int $max, int $window): bool
+{
+  $ip   = $_SERVER['REMOTE_ADDR'] ?? '0';
+  $file = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'bliss_rl_' . hash('sha256', $bucket . '|' . $ip);
+  $fh   = @fopen($file, 'c+');
+  if (!$fh) {
+    error_log('BLISS rate limiter: cannot open ' . $file);
+    return true;
+  }
+  $now = time();
+  flock($fh, LOCK_EX);
+  $hits = array_values(array_filter(
+    array_map('intval', explode(',', (string)stream_get_contents($fh))),
+    fn($t) => $t > $now - $window
+  ));
+  $ok = count($hits) < $max;
+  if ($ok) $hits[] = $now;
+  ftruncate($fh, 0);
+  rewind($fh);
+  fwrite($fh, implode(',', $hits));
+  flock($fh, LOCK_UN);
+  fclose($fh);
+  return $ok;
+}
 
 function stepper($status, $ful)
 {
@@ -20,9 +50,47 @@ function stepper($status, $ful)
   return $h . '</ul>';
 }
 
-$order = null;
-if ($ref !== '') {
-  $order = q('SELECT * FROM fn_order_by_ref(?, ?::int)', [$ref, $isCust ? $cid : null])->fetch();
+$order    = null;
+$guestErr = '';
+
+if ($isGuest) {
+  if ($code !== '') {
+    if (!rate_hit('code', 30, 300)) {
+      http_response_code(429);
+      $guestErr = GUEST_TOO_MANY;
+    } else {
+      if (preg_match('/^[a-f0-9]{20}$/', $code)) {
+        $r = q('SELECT fn_ref_by_code(?::varchar)', [$code])->fetchColumn();
+        if ($r) $order = q('SELECT * FROM fn_order_by_ref(?, ?::int)', [$r, null])->fetch() ?: null;
+      }
+      if (!$order) $guestErr = GUEST_NOT_FOUND;
+    }
+  } elseif ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $gref   = trim((string)($_POST['ref'] ?? ''));
+    $digits = preg_replace('/\D/', '', (string)($_POST['p'] ?? ''));
+    if (!rate_hit('lookup', 8, 600)) {
+      http_response_code(429);
+      $guestErr = GUEST_TOO_MANY;
+    } else {
+      if (preg_match('/^[A-Za-z0-9-]{3,20}$/', $gref) && preg_match('/^\d{4}$/', $digits)) {
+        $row = q('SELECT * FROM fn_order_by_ref(?, ?::int)', [$gref, null])->fetch();
+        if ($row) {
+          $phone = preg_replace('/\D/', '', (string)($row['phone'] ?? ''));
+          if (strlen($phone) >= 4 && hash_equals(substr($phone, -4), $digits)) $order = $row;
+        }
+      }
+      if (!$order) $guestErr = GUEST_NOT_FOUND;   
+    }
+  }
+} else {
+  /* ---- STAFF / CUSTOMER ---- */
+  if ($code !== '' && preg_match('/^[a-f0-9]{20}$/', $code)) {   
+    $r = q('SELECT fn_ref_by_code(?::varchar)', [$code])->fetchColumn();
+    if ($r) $ref = (string)$r;
+  }
+  if ($ref !== '') {
+    $order = q('SELECT * FROM fn_order_by_ref(?, ?::int)', [$ref, $isCust ? $cid : null])->fetch() ?: null;
+  }
 }
 
 $myOrders = $events = [];
@@ -43,7 +111,7 @@ $shown   = array_filter($myOrders, fn($r) => ($r['status'] === 'Claimed') === ($
 $active = [];
 $nOpen  = 0;
 if ($isStaff) {
-  $active = q('SELECT * FROM fn_open_orders(100)')->fetchAll();   
+  $active = q('SELECT * FROM fn_open_orders(100)')->fetchAll();
   foreach (q('SELECT * FROM fn_orders_by_status()')->fetchAll() as $r) if ($r['status'] !== 'Claimed') $nOpen += $r['orders_count'];
 }
 
@@ -183,7 +251,7 @@ include 'includes/header.php';
     <?php endif ?>
   <?php endif ?>
 
-<?php else: ?>
+<?php elseif ($isStaff): ?>
   <div class="mb-3">
     <h1 class="h4 fw-bold mb-0">Track order</h1>
     <div class="page-sub">Enter the reference number on your claim stub.</div>
@@ -214,9 +282,7 @@ include 'includes/header.php';
       </div>
       <div class="card-body">
         <div class="row g-3 mb-3">
-          <?php if ($isStaff): ?>
-            <div class="col-sm-4"><div class="page-sub">Customer</div><div class="fw-semibold"><?= e($order['customer']) ?></div><div class="page-sub"><?= e($order['phone']) ?></div></div>
-          <?php endif ?>
+          <div class="col-sm-4"><div class="page-sub">Customer</div><div class="fw-semibold"><?= e($order['customer']) ?></div><div class="page-sub"><?= e($order['phone']) ?></div></div>
           <div class="col-sm-4"><div class="page-sub">Service</div><div class="fw-semibold"><?= e($order['service']) ?></div><div class="page-sub"><?= (float)$order['qty'] ?> <?= e($order['unit']) ?> &middot; <?= $ful === 'delivery' ? 'Delivery' : 'Pick-up' ?></div></div>
           <div class="col-sm-4"><div class="page-sub">Balance</div><div class="fw-semibold"><?= $bal > 0.005 ? money($bal) : 'Paid' ?></div><div class="page-sub">Total <?= money($order['total']) ?></div></div>
         </div>
@@ -234,28 +300,76 @@ include 'includes/header.php';
     </div>
   <?php endif ?>
 
-  <?php if ($isStaff): ?>
-    <div class="card">
-      <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
-        <span>Ongoing orders (<?= $nOpen ?>)<?php if ($nOpen > count($active)): ?> <span class="page-sub fw-normal">showing latest <?= count($active) ?></span><?php endif ?></span>
-        <input class="form-control form-control-sm" style="max-width:260px" data-filter="#trkBody" placeholder="Filter this list..." aria-label="Search ongoing orders">
+  <div class="card">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <span>Ongoing orders (<?= $nOpen ?>)<?php if ($nOpen > count($active)): ?> <span class="page-sub fw-normal">showing latest <?= count($active) ?></span><?php endif ?></span>
+      <input class="form-control form-control-sm" style="max-width:260px" data-filter="#trkBody" placeholder="Filter this list..." aria-label="Search ongoing orders">
+    </div>
+    <div class="table-responsive">
+      <table class="table table-hover mb-0">
+        <thead><tr><th>Ref</th><th>Customer</th><th>Service</th><th>Status</th><th></th></tr></thead>
+        <tbody id="trkBody">
+          <?php foreach ($active as $r): ?>
+            <tr>
+              <td><span class="mono"><?= e($r['ref']) ?></span><div class="page-sub"><?= e(date('M j, g:i A', strtotime($r['created_at']))) ?></div></td>
+              <td><?= e($r['customer']) ?></td>
+              <td><?= e($r['service']) ?></td>
+              <td><?= badge($r['status'], $r['fulfillment'] ?? 'pickup') ?></td>
+              <td class="text-end"><a class="btn btn-sm btn-outline-primary" href="track.php?ref=<?= urlencode($r['ref']) ?>">Track</a></td>
+            </tr>
+          <?php endforeach;
+          if (!$active) echo '<tr><td colspan="5" class="text-center text-muted py-4">No ongoing orders.</td></tr>'; ?>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+<?php else: /* ---------------- GUEST ---------------- */ ?>
+  <div class="mb-3">
+    <h1 class="h4 fw-bold mb-0">Track order</h1>
+    <div class="page-sub">Scan the QR on your claim stub, or enter your reference number and the last 4 digits of your mobile number.</div>
+  </div>
+
+  <?php if ($guestErr): ?>
+    <div class="alert alert-warning"><?= e($guestErr) ?></div>
+  <?php endif ?>
+
+  <?php if ($order):
+    $ful = $order['fulfillment'] ?? 'pickup';
+  ?>
+    <div class="card mb-4">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <span class="mono"><?= e($order['ref']) ?></span>
+        <?= badge($order['status'], $ful) ?>
       </div>
-      <div class="table-responsive">
-        <table class="table table-hover mb-0">
-          <thead><tr><th>Ref</th><th>Customer</th><th>Service</th><th>Status</th><th></th></tr></thead>
-          <tbody id="trkBody">
-            <?php foreach ($active as $r): ?>
-              <tr>
-                <td><span class="mono"><?= e($r['ref']) ?></span><div class="page-sub"><?= e(date('M j, g:i A', strtotime($r['created_at']))) ?></div></td>
-                <td><?= e($r['customer']) ?></td>
-                <td><?= e($r['service']) ?></td>
-                <td><?= badge($r['status'], $r['fulfillment'] ?? 'pickup') ?></td>
-                <td class="text-end"><a class="btn btn-sm btn-outline-primary" href="track.php?ref=<?= urlencode($r['ref']) ?>">Track</a></td>
-              </tr>
-            <?php endforeach;
-            if (!$active) echo '<tr><td colspan="5" class="text-center text-muted py-4">No ongoing orders.</td></tr>'; ?>
-          </tbody>
-        </table>
+      <div class="card-body">
+        <div class="py-2 mb-3"><?= stepper($order['status'], $ful) ?></div>
+        <div class="row g-3">
+          <div class="col-sm-6"><div class="page-sub">Service</div><div class="fw-semibold"><?= e($order['service']) ?></div></div>
+          <div class="col-sm-6"><div class="page-sub"><?= $ful === 'delivery' ? 'Delivery' : 'Pick-up' ?></div><div class="fw-semibold"><?= e(status_label($order['status'], $ful)) ?></div></div>
+        </div>
+      </div>
+    </div>
+    <div class="alert alert-info small">
+      Want to see your payment details? <a href="auth.php">Log in</a> to your customer account.
+    </div>
+  <?php else: ?>
+    <div class="card mb-4">
+      <div class="card-body">
+        <form method="post" action="track.php" class="row g-2 align-items-end" style="max-width:560px" autocomplete="off">
+          <?= csrf_field() ?>
+          <div class="col-sm-5">
+            <label class="form-label" for="gref">Reference number</label>
+            <input id="gref" name="ref" class="form-control" maxlength="20" placeholder="BLS-0001" value="<?= e((string)($_POST['ref'] ?? $_GET['ref'] ?? '')) ?>" required>
+          </div>
+          <div class="col-sm-4">
+            <label class="form-label" for="gp">Last 4 digits of phone</label>
+            <input id="gp" name="p" class="form-control" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="0000" required>
+          </div>
+          <div class="col-sm-3 d-grid">
+            <button class="btn btn-primary"><i class="bi bi-search"></i> Track</button>
+          </div>
+        </form>
       </div>
     </div>
   <?php endif ?>
